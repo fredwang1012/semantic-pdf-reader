@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 import pymupdf
 
 _PAGE_NUMBER = re.compile(r"^\s*(?:page\s+)?\d{1,4}(?:\s*(?:/|of)\s*\d{1,4})?\s*$", re.IGNORECASE)
-_HYPHEN_BREAK = re.compile(r"(\w)-$")
 
 # PyMuPDF's defaults for this output, except that a ligature comes out as its letters.
 _TEXT_FLAGS = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_LIGATURES
@@ -59,18 +58,23 @@ def join_lines(texts: list[str]) -> str:
 
     Only a lowercase continuation is joined ("retrie-" + "val" -> "retrieval"); "BM-" + "25" keeps its hyphen.
     """
-    out = ""
+    # The text is built from pieces and only its last two characters are looked at, so the work grows with the number
+    # of lines and not with its square: a block can hold thousands of them.
+    pieces: list[str] = []
+    tail = ""   # the last two characters of the text so far
     for t in texts:
         t = " ".join(t.split())
         if not t:
             continue
-        if out and _HYPHEN_BREAK.search(out) and t[0].islower():
-            out = out[:-1] + t
-        elif out and _HYPHEN_BREAK.search(out) and t[0].isalnum():
-            out += t
-        else:
-            out = f"{out} {t}" if out else t
-    return out
+        hyphen = len(tail) == 2 and tail[1] == "-" and (tail[0].isalnum() or tail[0] == "_")  # a word, then "-"
+        if hyphen and t[0].islower():
+            pieces[-1] = pieces[-1][:-1]
+            tail = tail[:-1]
+        elif not (hyphen and t[0].isalnum()) and pieces:
+            t = " " + t
+        pieces.append(t)
+        tail = (tail + t)[-2:]
+    return "".join(pieces)
 
 
 def display_bbox(bbox, rotation_matrix: pymupdf.Matrix) -> tuple[float, float, float, float]:
