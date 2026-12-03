@@ -3,7 +3,9 @@ import pymupdf
 import pytest
 
 from app.config import settings
+from app import reranker
 from app.retrieval import tokenize
+from app.chunks import Chunk
 
 # Two pages on unrelated topics, so a search can be checked by the page it lands on.
 PAGE_TEXTS = [
@@ -43,6 +45,11 @@ def make_pdf(pages: list[list[str]] = PAGE_TEXTS, title: str = "", rotation: int
 @pytest.fixture
 def sample_pdf() -> bytes:
     return make_pdf()
+
+
+def make_chunk(n: int, text: str, page: int = 1) -> Chunk:
+    """A chunk for tests that need no PDF behind it."""
+    return Chunk(id=f"c{n}", page=page, text=text, rects=[[page, 0, 0, 10, 10]])
 
 
 TWO_COLUMN_TITLE = "Reading order on a page that sets its text in two columns"
@@ -137,5 +144,7 @@ def _isolated_data_dir(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
     monkeypatch.setattr(settings, "embed", "off")
     monkeypatch.setattr(settings, "rerank", "off")
+    monkeypatch.setattr(reranker, "_loaded", None)
+    monkeypatch.setattr(reranker, "_failed", False)
     from app import main
     monkeypatch.setattr(main, "_library", None)

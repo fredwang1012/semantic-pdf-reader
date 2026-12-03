@@ -34,7 +34,7 @@ also run `cd frontend && npm run dev` and open http://localhost:5173 (Vite proxi
 `READER_API` for another backend URL).
 
 Settings come from the environment or a `.env` file at the repo root; see [.env.example](.env.example). They are
-`EMBED` (`auto` or `off`), `RERANK` (`off` or `auto`; off by default, the reranker model is large and slow on CPU),
+`EMBED` (`auto` or `off`), `RERANK` (`off` or `auto`; off by default), `RERANK_MODEL`, `RERANK_DEPTH`,
 `DATA_DIR`, `MAX_UPLOAD_MB` and `CORS_ORIGINS`. `GET /api/health` reports whether search is running as `hybrid` or
 `bm25`, and whether reranking is on.
 
@@ -46,8 +46,8 @@ Settings come from the environment or a `.env` file at the repo root; see [.env.
 3. **Index.** Each chunk is scored with BM25Plus, scaled by the document's highest score. In hybrid mode each chunk
    also gets a cosine similarity against the query embedding, added with weight 0.6. Without embeddings, a chunk must
    share at least one query word that is not a stopword (such as "the") to count as a hit.
-4. **Rerank (optional).** With `RERANK=auto`, the bge-reranker-v2-m3 cross-encoder re-scores the top 30 hits of step 3
-   and results follow its scores. It only sees those hits, so the BM25 term rule still holds.
+4. **Rerank (optional).** With `RERANK=auto`, a cross-encoder (`RERANK_MODEL`) re-scores the top `RERANK_DEPTH` hits
+   of step 3 and results follow its scores. It only sees those hits, so the BM25 term rule still holds.
 5. **Highlights.** A hit carries `[page, x0, y0, x1, y1]` rectangles in PDF points, measured on the page as displayed
    (after its `/Rotate`, from the top-left of its CropBox). The viewer scales them by the page zoom and draws them over
    the pdf.js canvas.
@@ -84,7 +84,7 @@ checks, plus lint, on every push to `main` and every pull request.
 - No OCR. A PDF without a text layer is rejected.
 - Without the `embed` extra, search is keyword-based only.
 - Scores are not calibrated across documents, so library search ranks documents by query-term coverage first.
-- Reranking scores up to 30 passages per document, so a library search with it slows down as the library grows.
+- Reranking scores up to `RERANK_DEPTH` (30) passages per document, so a library search with it slows down as the library grows.
 - Highlights are upright boxes around each line, so text set at an angle other than a multiple of 90 degrees gets a
   box around its whole slant.
 

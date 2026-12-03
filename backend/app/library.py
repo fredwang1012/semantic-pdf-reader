@@ -16,8 +16,9 @@ from pathlib import Path
 import numpy as np
 
 from .chunks import Chunk, make_chunks
+from .config import settings
 from .pdftext import PageSize, extract, title_of
-from .retrieval import Embedder, Hit, Index, Reranker, match_terms, tokenize
+from .retrieval import DEFAULT_K, Embedder, Hit, Index, Reranker, match_terms, tokenize
 
 DOC_ID = re.compile(r"^[0-9a-f]{16}$")
 # What a document's folder holds. A folder written by an older version is rebuilt from its doc.pdf the first time its
@@ -176,8 +177,15 @@ class Library:
             chunks = [Chunk(**c) for c in json.loads((d / "chunks.json").read_text(encoding="utf-8"))]
             emb_path = d / "embeddings.npy"
             emb = np.load(emb_path) if emb_path.is_file() else None
-            self._indexes[id_] = Index(chunks, emb, self.embedder, self.reranker)
+            self._indexes[id_] = Index(chunks, emb, self.embedder)
         return self._indexes[id_]
+
+    def search(self, id_: str, query: str, k: int = DEFAULT_K) -> "list[Hit]":
+        """One document's top hits, reranked (from the first RERANK_DEPTH) when the library has a reranker."""
+        index = self.index(id_)
+        if self.reranker is None:
+            return index.search(query, k)
+        return index.reranked(query, k, self.reranker, settings.rerank_depth)
 
     def search_all(self, query: str, k_per_doc: int = 3, max_docs: int = 10) -> "list[tuple[DocMeta, list[Hit], str]]":
         """Search every document; keep each one's top hits, drop those with none, best document first.
@@ -199,11 +207,11 @@ class Library:
         groups = []
         for meta in self.list():
             try:
-                index = self.index(meta.id)
-                hits = index.search(query, k_per_doc)
+                hits = self.search(meta.id, query, k_per_doc)
+                mode = self.index(meta.id).mode  # after the search: a query that cannot be embedded turns it to bm25
             except KeyError:  # deleted since list()
                 continue
             if hits:
-                groups.append((meta, hits, index.mode))
+                groups.append((meta, hits, mode))
         groups.sort(key=lambda g: (coverage(g[1][0]), g[1][0].score), reverse=True)
         return groups[:max_docs]
