@@ -1,9 +1,11 @@
-"""Hybrid search over one document's chunks: BM25 (scaled by the document's best raw score) blended with cosine similarity.
+"""Hybrid search over chunks: BM25 (scaled by the best raw score) blended with cosine similarity.
 
-Falls back to BM25 alone when the document has no embeddings or no embedder is loaded. With a reranker, a cross-encoder
-re-scores the first stage's top candidates.
+Falls back to BM25 alone when there are no embeddings or no embedder is loaded, and when embedding a query fails.
+`Index.reranked` adds a second stage: a cross-encoder re-scores the first stage's top candidates.
 """
+import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -14,8 +16,8 @@ from .chunks import Chunk
 
 DEFAULT_K = 8
 W_EMBED, W_BM25 = 0.6, 0.4
-RERANK_TOP = 30  # first-stage candidates the reranker sees
 
+log = logging.getLogger(__name__)
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 
@@ -58,15 +60,19 @@ class Hit:
 
 class Index:
     def __init__(self, chunks: list[Chunk], embeddings: np.ndarray | None = None, embedder: Embedder | None = None,
-                 reranker: Reranker | None = None):
+                 texts: list[str] | None = None):
+        """`texts[i]` is what is searched for `chunks[i]`: the chunk's own text unless given, which lets a title or a
+        section name be searchable without being part of the chunk. `embeddings` are of those texts."""
         self.chunks = chunks
-        self.reranker = reranker
+        self.texts = [c.text for c in chunks] if texts is None else texts
+        if len(self.texts) != len(chunks):
+            raise ValueError(f"{len(self.texts)} search texts for {len(chunks)} chunks")
         usable = embeddings is not None and embedder is not None and len(embeddings) == len(chunks)
         self.embeddings = embeddings if usable else None
         self.embedder = embedder if usable else None
         # BM25Plus rather than Okapi: Okapi's idf is 0 for a term in half the chunks, so a short document (a few
         # chunks) would score its own words 0 and never match.
-        tokens = [tokenize(c.text) for c in chunks]
+        tokens = [tokenize(t) for t in self.texts]
         self._words = [set(t) for t in tokens]
         self._bm25 = BM25Plus(tokens) if chunks else None
 
@@ -82,29 +88,47 @@ class Index:
         bm_norm = bm / hi if hi > 0 else np.zeros(n)
         if self.mode == "bm25" or not query.strip():
             return bm_norm
-        q = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
+        try:
+            q = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
+        except Exception as e:  # e.g. the model fails at query time: stay usable with BM25 alone
+            log.warning("embedding the query failed (%s): BM25-only search", type(e).__name__)
+            self.embeddings = self.embedder = None
+            return bm_norm
         cos = self.embeddings @ (q / (np.linalg.norm(q) or 1.0))
         return W_EMBED * cos + W_BM25 * bm_norm
 
-    def search(self, query: str, k: int = DEFAULT_K) -> list[Hit]:
-        """Top-k chunks, best first. BM25-only search returns only chunks that contain a query word.
-
-        With a reranker, the top RERANK_TOP first-stage hits are re-scored by it and its scores are returned.
-        """
-        if not self.chunks or not query.strip():
+    def _top(self, query: str, k: int, allow: Sequence[bool] | None) -> list[tuple[int, float]]:
+        """(position, score) of the best k chunks among those that may be returned, best first."""
+        if not self.chunks or not query.strip() or k < 1:
             return []
         s = self.scores(query)
-        order = np.argsort(-s, kind="stable")[:max(k, RERANK_TOP) if self.reranker else k]
+        keep = np.ones(len(self.chunks), dtype=bool) if allow is None else np.asarray(allow, dtype=bool)
         if self.mode == "bm25":
             # BM25Plus gives absent terms a constant positive score, so a score says nothing about a match
             terms = match_terms(query)
-            order = [i for i in order if self._words[i] & terms]
-        hits = [Hit(self.chunks[i], float(s[i])) for i in order]
-        return self._rerank(query, hits, k) if self.reranker else hits
+            keep = keep & np.fromiter((bool(w & terms) for w in self._words), dtype=bool, count=len(self._words))
+        order = np.argsort(-s, kind="stable")
+        return [(int(i), float(s[i])) for i in order[keep[order]][:k]]
 
-    def _rerank(self, query: str, hits: list[Hit], k: int) -> list[Hit]:
-        """Reorder first-stage hits by the reranker; it only sees hits, so a filtered-out chunk never comes back."""
-        if not hits:
+    def search(self, query: str, k: int = DEFAULT_K, allow: Sequence[bool] | None = None) -> list[Hit]:
+        """Top-k chunks, best first. BM25-only search returns only chunks that contain a query word (see match_terms).
+
+        `allow[i]` says whether `chunks[i]` may be returned (one document of several, the pages read so far); the
+        filter comes before the cut to k, so the result is the best k of the allowed chunks.
+        """
+        return [Hit(self.chunks[i], score) for i, score in self._top(query, k, allow)]
+
+    def reranked(self, query: str, k: int, reranker: Reranker, depth: int,
+                 allow: Sequence[bool] | None = None) -> list[Hit]:
+        """The first `depth` hits of `search`, reordered by the reranker's score of their search text; a hit's score
+        becomes that score. The reranker only sees hits, so a chunk the search leaves out never comes back. If it
+        fails, the search's own order stands."""
+        top = self._top(query, max(k, depth), allow)
+        if not top:
             return []
-        r = np.asarray(self.reranker.score(query, [h.chunk.text for h in hits]), dtype=float)
-        return [Hit(hits[i].chunk, float(r[i])) for i in np.argsort(-r, kind="stable")[:k]]
+        try:
+            scores = np.asarray(reranker.score(query, [self.texts[i] for i, _ in top]), dtype=float)
+        except Exception as e:  # stay usable with the first-stage order
+            log.warning("reranking failed (%s): first-stage order kept", type(e).__name__)
+            return [Hit(self.chunks[i], score) for i, score in top[:k]]
+        return [Hit(self.chunks[top[j][0]], float(scores[j])) for j in np.argsort(-scores, kind="stable")[:k]]

@@ -102,8 +102,8 @@ async def search_all(q: str = Query(min_length=1, max_length=500), k: int = Quer
 @app.get("/api/docs/{doc_id}/search")
 async def search(doc_id: str, q: str = Query(min_length=1, max_length=500), k: int = Query(DEFAULT_K, ge=1, le=50)):
     def run():
-        index = library().index(doc_id)
-        return index.mode, index.search(q, k)
+        hits = library().search(doc_id, q, k)
+        return library().index(doc_id).mode, hits  # after the search: a query that cannot be embedded turns it to bm25
 
     try:
         mode, hits = await asyncio.to_thread(run)

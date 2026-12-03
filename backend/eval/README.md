@@ -30,8 +30,8 @@ py -3.12 -m uv run python -m app.evaluate eval eval/questions.jsonl --k 1 3 5 10
 `hybrid` needs the embedding model (`py -3.12 -m uv sync --extra embed`, and the `EMBED` setting not `off`);
 without it, it is skipped with a message and only BM25 is reported.
 
-`bm25+rerank` and `hybrid+rerank` add the bge-reranker-v2-m3 cross-encoder over the first stage's top 30 hits. They
-need the same extra and `RERANK=auto` (off by default; the first run downloads about 2.3 GB). Without the reranker
+`bm25+rerank` and `hybrid+rerank` add the `RERANK_MODEL` cross-encoder over the first stage's top `RERANK_DEPTH` hits. They
+need the same extra and `RERANK=auto` (off by default; the first run downloads the model). Without the reranker
 they are skipped with a message. To compare with and without it, set `RERANK=auto` in `.env` and run:
 
 ```

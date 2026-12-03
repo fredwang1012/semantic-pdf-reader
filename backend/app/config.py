@@ -14,9 +14,11 @@ class Settings(BaseSettings):
     data_dir: Path = ROOT / "data"
     # auto: multilingual-e5 embeddings when the "embed" extra is installed, else BM25 only. off: always BM25 only.
     embed: Literal["auto", "off"] = "auto"
-    # auto: rerank the top candidates with a cross-encoder when the "embed" extra is installed. Off by default: the
-    # model is large (about 570M parameters) and slow on CPU.
+    # auto: rerank the first RERANK_DEPTH candidates with a cross-encoder when the "embed" extra is installed. Off by
+    # default: it adds a model call per candidate to every search.
     rerank: Literal["off", "auto"] = "off"
+    rerank_model: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"  # small and multilingual, like the embedder
+    rerank_depth: int = 30
     max_upload_mb: int = 100
     # Comma-separated browser origins allowed by CORS (the built frontend is served same-origin and needs none).
     cors_origins: str = "http://localhost:5173"

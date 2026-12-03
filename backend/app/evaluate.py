@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 from .chunks import Chunk, make_chunks
+from .config import settings
 from .embedder import get_embedder
 from .pdftext import extract
 from .reranker import get_reranker
@@ -62,35 +63,40 @@ class Unavailable(Exception):
 
 
 Builder = Callable[[list[Chunk]], Index]
+Retriever = tuple[Builder, Reranker | None]   # a per-document index builder, and the reranker for its hits if any
 
 
-def _bm25(reranker: Reranker | None = None) -> Builder:
-    return lambda chunks: Index(chunks, reranker=reranker)
+def _bm25() -> Builder:
+    return lambda chunks: Index(chunks)
 
 
-def _hybrid(reranker: Reranker | None = None) -> Builder:
+def _hybrid() -> Builder:
     embedder = get_embedder()
     if embedder is None:
         raise Unavailable("no embedder (embeddings are off or sentence-transformers is not installed; "
                           "uv sync --extra embed)")
-    return lambda chunks: Index(chunks, embedder.embed_passages([c.text for c in chunks]) if chunks else None, embedder,
-                                reranker)
+    return lambda chunks: Index(chunks, embedder.embed_passages([c.text for c in chunks]) if chunks else None, embedder)
 
 
-def _reranked(first_stage: Callable[[Reranker], Builder]) -> Callable[[], Builder]:
+def _plain(first_stage: Callable[[], Builder]) -> Callable[[], Retriever]:
+    return lambda: (first_stage(), None)
+
+
+def _reranked(first_stage: Callable[[], Builder]) -> Callable[[], Retriever]:
     """The first stage followed by the cross-encoder reranker."""
-    def factory() -> Builder:
+    def factory() -> Retriever:
         reranker = get_reranker()
         if reranker is None:
             raise Unavailable("no reranker (RERANK is off or sentence-transformers is not installed; set RERANK=auto "
                               "and uv sync --extra embed)")
-        return first_stage(reranker)
+        return first_stage(), reranker
     return factory
 
 
-# Name -> factory returning a per-document index builder (or raising Unavailable). A visual retriever plugs in here.
-RETRIEVERS: dict[str, Callable[[], Builder]] = {
-    "bm25": _bm25, "hybrid": _hybrid, "bm25+rerank": _reranked(_bm25), "hybrid+rerank": _reranked(_hybrid),
+# Name -> factory returning a retriever (or raising Unavailable). A visual retriever plugs in here.
+RETRIEVERS: dict[str, Callable[[], Retriever]] = {
+    "bm25": _plain(_bm25), "hybrid": _plain(_hybrid),
+    "bm25+rerank": _reranked(_bm25), "hybrid+rerank": _reranked(_hybrid),
 }
 
 
@@ -148,8 +154,9 @@ def load_chunks(folder: Path, files: set[str]) -> dict[str, list[Chunk]]:
     return out
 
 
-def run_retriever(name: str, builder: Builder, chunks_by_file: dict[str, list[Chunk]], questions: list[dict],
+def run_retriever(name: str, retriever: Retriever, chunks_by_file: dict[str, list[Chunk]], questions: list[dict],
                   ks: list[int]) -> Result:
+    builder, reranker = retriever
     start = time.perf_counter()
     indexes = {f: builder(chunks) for f, chunks in chunks_by_file.items()}
     build_s = time.perf_counter() - start
@@ -161,7 +168,10 @@ def run_retriever(name: str, builder: Builder, chunks_by_file: dict[str, list[Ch
             ranks.append(None)
             continue
         t = time.perf_counter()
-        hits = index.search(q["question"], max(ks))
+        if reranker is None:
+            hits = index.search(q["question"], max(ks))
+        else:
+            hits = index.reranked(q["question"], max(ks), reranker, settings.rerank_depth)
         latencies.append((time.perf_counter() - t) * 1000)
         ranks.append(rank_of(hits, q["pages"]))
     embedding_bytes = sum(ix.embeddings.nbytes for ix in indexes.values() if ix.embeddings is not None)
@@ -194,11 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     results: list[Result] = []
     for name in args.retrievers:
         try:
-            builder = RETRIEVERS[name]()
+            retriever = RETRIEVERS[name]()
         except Unavailable as e:
             print(f"warning: {name} skipped: {e}", file=sys.stderr)
             continue
-        results.append(run_retriever(name, builder, chunks_by_file, questions, sorted(set(args.k))))
+        results.append(run_retriever(name, retriever, chunks_by_file, questions, sorted(set(args.k))))
     if not results:
         print("error: no retriever ran", file=sys.stderr)
         return 1
