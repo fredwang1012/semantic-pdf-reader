@@ -10,20 +10,21 @@ import shutil
 import tempfile
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
-import pymupdf
 
 from .chunks import Chunk, make_chunks
-from .pdftext import display_bbox, extract, title_of
+from .pdftext import PageSize, extract, title_of
 from .retrieval import Embedder, Hit, Index, Reranker, match_terms, tokenize
 
 DOC_ID = re.compile(r"^[0-9a-f]{16}$")
-# Version 1 stored line boxes in the unrotated page, which misplaced highlights on rotated pages; version 2 stores them
-# in the displayed page (see pdftext). Version 1 boxes are rotated when the index loads, so old folders need no rebuild.
-INDEX_VERSION = 2
+# What a document's folder holds. A folder written by an older version is rebuilt from its doc.pdf the first time its
+# index is loaded, because the chunks themselves differ:
+#   2  line boxes in the displayed page (version 1 had them in the unrotated page)
+#   3  columns read one after the other, ligatures spelled out (see pdftext)
+INDEX_VERSION = 3
 
 
 class NoTextLayer(ValueError):
@@ -40,7 +41,7 @@ class DocMeta:
     page_sizes: list[list[float]]   # [width, height] per page, in points
     embedded: bool
     added: float
-    index_version: int = 1          # absent from meta.json files written before INDEX_VERSION 2
+    index_version: int = 1          # absent from meta.json files written before version 2
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -50,12 +51,16 @@ def doc_id(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
-def _rotate_v1_rects(chunks: list[Chunk], pdf: Path) -> None:
-    """Turn a version 1 index's boxes, which are in the unrotated page, into the displayed page, in place."""
-    with pymupdf.open(pdf) as doc:
-        rotations = [page.rotation_matrix for page in doc]
-    for chunk in chunks:
-        chunk.rects = [[r[0], *display_bbox(r[1:], rotations[r[0] - 1])] for r in chunk.rects]
+def _write(folder: Path, meta: DocMeta, chunks: list[Chunk], embeddings: np.ndarray | None) -> None:
+    """The index files of one document. meta.json goes last and in one step: it carries the version, so a folder that
+    was only half written still counts as old."""
+    (folder / "chunks.json").write_text(json.dumps([c.to_json() for c in chunks]), encoding="utf-8")
+    if embeddings is not None:
+        np.save(folder / "embeddings.npy", embeddings)
+    else:
+        (folder / "embeddings.npy").unlink(missing_ok=True)
+    (folder / "meta.json.tmp").write_text(json.dumps(meta.to_json()), encoding="utf-8")
+    os.replace(folder / "meta.json.tmp", folder / "meta.json")
 
 
 class Library:
@@ -108,7 +113,8 @@ class Library:
                 pass
             return self._add(id_, data, filename)
 
-    def _add(self, id_: str, data: bytes, filename: str) -> DocMeta:
+    def _build(self, data: bytes) -> "tuple[list[Chunk], np.ndarray | None, list[PageSize]]":
+        """Extract, chunk and (with an embedder) embed a PDF."""
         blocks, sizes = extract(data)
         chunks = make_chunks(blocks)
         if not chunks:
@@ -116,6 +122,10 @@ class Library:
         embeddings = None
         if self.embedder is not None:
             embeddings = np.asarray(self.embedder.embed_passages([c.text for c in chunks]), dtype=np.float32)
+        return chunks, embeddings, sizes
+
+    def _add(self, id_: str, data: bytes, filename: str) -> DocMeta:
+        chunks, embeddings, sizes = self._build(data)
         stem = Path(filename).stem or "Untitled"
         meta = DocMeta(id=id_, title=title_of(data, stem), filename=Path(filename).name, pages=len(sizes),
                        chunks=len(chunks), page_sizes=[[s.width, s.height] for s in sizes],
@@ -126,10 +136,7 @@ class Library:
         tmp = Path(tempfile.mkdtemp(dir=self.root, prefix=".tmp-"))
         try:
             (tmp / "doc.pdf").write_bytes(data)
-            (tmp / "chunks.json").write_text(json.dumps([c.to_json() for c in chunks]), encoding="utf-8")
-            if embeddings is not None:
-                np.save(tmp / "embeddings.npy", embeddings)
-            (tmp / "meta.json").write_text(json.dumps(meta.to_json()), encoding="utf-8")
+            _write(tmp, meta, chunks, embeddings)
             try:
                 os.replace(tmp, final)
             except OSError:  # another process finished the same PDF first
@@ -139,6 +146,18 @@ class Library:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return meta
+
+    def _rebuild(self, id_: str) -> None:
+        """Index a stored PDF again, in place, when its folder was written by an older INDEX_VERSION."""
+        with self._add_lock(id_):
+            meta = self.get(id_)
+            if meta.index_version >= INDEX_VERSION:  # another thread got here first
+                return
+            folder = self._dir(id_)
+            chunks, embeddings, sizes = self._build((folder / "doc.pdf").read_bytes())
+            meta = replace(meta, pages=len(sizes), chunks=len(chunks), page_sizes=[[s.width, s.height] for s in sizes],
+                           embedded=embeddings is not None, index_version=INDEX_VERSION)
+            _write(folder, meta, chunks, embeddings)
 
     def delete(self, id_: str) -> None:
         d = self._dir(id_)
@@ -152,9 +171,9 @@ class Library:
             d = self._dir(id_)
             if not (d / "chunks.json").is_file():
                 raise KeyError(id_)
+            if self.get(id_).index_version < INDEX_VERSION:
+                self._rebuild(id_)
             chunks = [Chunk(**c) for c in json.loads((d / "chunks.json").read_text(encoding="utf-8"))]
-            if self.get(id_).index_version < 2:
-                _rotate_v1_rects(chunks, d / "doc.pdf")
             emb_path = d / "embeddings.npy"
             emb = np.load(emb_path) if emb_path.is_file() else None
             self._indexes[id_] = Index(chunks, emb, self.embedder, self.reranker)

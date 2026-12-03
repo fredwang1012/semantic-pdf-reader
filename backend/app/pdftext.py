@@ -8,12 +8,23 @@ rather than in the viewer keeps the viewer synchronous: it lays out pages and hi
 before pdf.js has loaded a page.
 """
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 import pymupdf
 
 _PAGE_NUMBER = re.compile(r"^\s*(?:page\s+)?\d{1,4}(?:\s*(?:/|of)\s*\d{1,4})?\s*$", re.IGNORECASE)
 _HYPHEN_BREAK = re.compile(r"(\w)-$")
+
+# PyMuPDF's defaults for this output, except that a ligature comes out as its letters.
+_TEXT_FLAGS = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_LIGATURES
+
+Box = tuple[float, float, float, float]    # x0, y0, x1, y1
+# Points. A gutter between columns of text is at least this wide...
+_GUTTER = 3.0
+# ...and a column at least this wide: wider than a list bullet, a line number or the arXiv stamp up the margin, which
+# sit beside a column without being one.
+_MIN_COLUMN = 36.0
 
 
 class PasswordProtected(ValueError):
@@ -68,10 +79,107 @@ def display_bbox(bbox, rotation_matrix: pymupdf.Matrix) -> tuple[float, float, f
     return round(r.x0, 1), round(r.y0, 1), round(r.x1, 1), round(r.y1, 1)
 
 
+def _shared(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> float:
+    """The length that two lists of (start, end) intervals both cover; each list is sorted by start."""
+    def merged(spans):
+        out: list[list[float]] = []
+        for lo, hi in spans:
+            if out and lo <= out[-1][1]:
+                out[-1][1] = max(out[-1][1], hi)
+            else:
+                out.append([lo, hi])
+        return out
+
+    a, b = merged(a), merged(b)
+    total, i, j = 0.0, 0, 0
+    while i < len(a) and j < len(b):
+        total += max(0.0, min(a[i][1], b[j][1]) - max(a[i][0], b[j][0]))
+        if a[i][1] < b[j][1]:
+            i += 1
+        else:
+            j += 1
+    return total
+
+
+def _gutter(boxes: list[Box], idx: list[int]) -> tuple[float, float] | None:
+    """The left and right edge of the gutter between two columns of text among `idx`, or None if there is none.
+
+    A gutter has blocks wholly to its left and wholly to its right that stand beside each other (a date at the top
+    right and a paragraph lower down on the left are not two columns). Other blocks may cross it: a title, a caption.
+    Of several gutters, the one with the most text side by side wins, so a page's columns are found before a table's.
+    """
+    wide = sorted((i for i in idx if boxes[i][2] - boxes[i][0] >= _MIN_COLUMN), key=lambda i: boxes[i][1])
+    best, gutter = 0.0, None
+    for edge in sorted({boxes[i][2] for i in wide}):
+        right = [i for i in wide if boxes[i][0] >= edge + _GUTTER]
+        if not right:
+            break
+        left = [boxes[i][1::2] for i in wide if boxes[i][2] <= edge]
+        shared = _shared(left, [boxes[i][1::2] for i in right])
+        if shared > best:
+            best, gutter = shared, (edge, min(boxes[i][0] for i in right))
+    return gutter
+
+
+def _bands(boxes: list[Box], idx: list[int]) -> list[list[int]]:
+    """`idx` in horizontal bands, top to bottom: a new band starts wherever the boxes leave empty space between them."""
+    bands: list[list[int]] = []
+    end = 0.0
+    for i in sorted(idx, key=lambda i: boxes[i][1]):
+        if bands and boxes[i][1] <= end:
+            end = max(end, boxes[i][3])
+        else:
+            bands.append([])
+            end = boxes[i][3]
+        bands[-1].append(i)
+    return bands
+
+
+def reading_order(boxes: list[Box]) -> list[int]:
+    """The order to read a page's blocks in, as indexes into `boxes` (x0, y0, x1, y1 with the text upright), which
+    are given in the order the file lists them.
+
+    Top to bottom, except that columns are read one after the other. Where there is a gutter, the blocks that cross
+    it (a title, a caption across the page) are read in turn, and between them the left column, then the right one.
+    Where there is none, the blocks are cut into bands. Either is repeated on each part. Blocks that nothing separates
+    overlap (the pieces of an equation, a caption set into a paragraph), so the layout does not order them and they
+    keep the file's order.
+    """
+    def order(idx: list[int]) -> list[int]:
+        if len(idx) < 2:
+            return idx
+        gutter = _gutter(boxes, idx)
+        if gutter is None:
+            bands = _bands(boxes, idx)
+            return [i for band in bands for i in order(band)] if len(bands) > 1 else sorted(idx)
+        lo, hi = gutter
+        # a block crosses the gutter if it reaches into both columns; one that only juts into the gutter does not
+        across = sorted((i for i in idx if boxes[i][0] < lo - _GUTTER and boxes[i][2] > hi + _GUTTER),
+                        key=lambda i: boxes[i][1])
+        crossers = set(across)
+        rest = [i for i in idx if i not in crossers]
+        out: list[int] = []
+        for crossing in [*across, None]:
+            above = [i for i in rest if crossing is None or middle(i, 1) < middle(crossing, 1)]
+            rest = rest[len(above):] if crossing is None else [i for i in rest if middle(i, 1) >= middle(crossing, 1)]
+            out += order([i for i in above if middle(i, 0) < (lo + hi) / 2])
+            out += order([i for i in above if middle(i, 0) >= (lo + hi) / 2])
+            if crossing is not None:
+                out.append(crossing)
+        return out
+
+    def middle(i: int, axis: int) -> float:
+        return (boxes[i][axis] + boxes[i][axis + 2]) / 2
+
+    return order(list(range(len(boxes))))
+
+
 def extract(source: bytes | str) -> tuple[list[Block], list[PageSize]]:
     """(text blocks in reading order, page sizes) from a PDF given as bytes or a path.
 
-    Blocks that are only a page number are dropped. A scanned PDF without a text layer gives no blocks.
+    Blocks that are only a page number are dropped. A scanned PDF without a text layer gives no blocks. Ligatures are
+    spelled out ("ﬁ" becomes "fi"), so a word typeset with one is the same word a query types; a line's box is the
+    same either way.
     """
     doc = pymupdf.open(stream=source, filetype="pdf") if isinstance(source, bytes) else pymupdf.open(source)
     blocks: list[Block] = []
@@ -82,8 +190,9 @@ def extract(source: bytes | str) -> tuple[list[Block], list[PageSize]]:
         for pno, page in enumerate(doc, start=1):
             rect, rotation = page.rect, page.rotation_matrix
             sizes.append(PageSize(width=rect.width, height=rect.height))
-            data = page.get_text("dict", sort=True)
-            for b in data["blocks"]:
+            found: list[tuple[Box, Block]] = []     # with each block's box in the unrotated page
+            directions: Counter[tuple[float, float]] = Counter()
+            for b in page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]:
                 if b.get("type") != 0:  # 1 = image block
                     continue
                 block = Block(page=pno)
@@ -92,8 +201,17 @@ def extract(source: bytes | str) -> tuple[list[Block], list[PageSize]]:
                     if not text.strip():
                         continue
                     block.lines.append(Line(page=pno, bbox=display_bbox(ln["bbox"], rotation), text=text))
+                    directions[ln["dir"]] += len(text)
                 if block.lines and not _PAGE_NUMBER.match(block.text):
-                    blocks.append(block)
+                    found.append((b["bbox"], block))
+            if found:
+                # Order the blocks with the text upright: turned so that the page's usual writing direction runs left
+                # to right. That is the unrotated page for most PDFs, and a quarter turn for a landscape page whose
+                # text runs up it. The displayed page would not do: /Rotate can turn a page without turning its text.
+                cos, sin = directions.most_common(1)[0][0]
+                upright = pymupdf.Matrix(cos, -sin, sin, cos, 0, 0)
+                boxes = [tuple(pymupdf.Rect(box) * upright) for box, _ in found]
+                blocks.extend(found[i][1] for i in reading_order(boxes))
     return blocks, sizes
 
 

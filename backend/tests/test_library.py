@@ -1,12 +1,11 @@
 import json
 import time
 
-import pymupdf
+import numpy as np
 import pytest
 
 from app.config import settings
 from app.library import INDEX_VERSION, Library, NoTextLayer
-from app.pdftext import display_bbox
 
 from .conftest import FakeEmbedder, FakeReranker, make_pdf
 
@@ -195,27 +194,51 @@ def test_new_entries_record_the_index_version(lib, sample_pdf):
     assert json.loads((lib.root / meta.id / "meta.json").read_text())["index_version"] == INDEX_VERSION
 
 
-@pytest.mark.parametrize("rotation", [0, 90, 270])
-def test_a_version_1_index_gets_its_boxes_turned_when_loaded(lib, rotation):
-    """Folders written before index_version existed hold boxes in the unrotated page; they still highlight correctly."""
-    data = make_pdf(rotation=rotation)
-    meta = lib.add(data, "turned.pdf")
-    expected = [c.rects for c in lib.index(meta.id).chunks]
-    d = lib.root / meta.id
-    with pymupdf.open(stream=data) as doc:
-        derotate = [page.derotation_matrix for page in doc]
-    old = json.loads((d / "chunks.json").read_text(encoding="utf-8"))
-    for c in old:
-        c["rects"] = [[r[0], *display_bbox(r[1:], derotate[r[0] - 1])] for r in c["rects"]]
-    (d / "chunks.json").write_text(json.dumps(old), encoding="utf-8")
-    old_meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
-    del old_meta["index_version"]
-    (d / "meta.json").write_text(json.dumps(old_meta), encoding="utf-8")
+def _age(folder, version: int) -> None:
+    """Make a stored document look as an older extractor left it: other chunks, embeddings for them, an old version."""
+    (folder / "chunks.json").write_text(
+        json.dumps([{"id": "c0", "page": 1, "text": "stale text", "rects": [[1, 0, 0, 1, 1]]}]), encoding="utf-8")
+    np.save(folder / "embeddings.npy", np.zeros((1, 2), dtype=np.float32))
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    meta["chunks"] = 1
+    if version == 1:
+        del meta["index_version"]  # version 1 folders were written before the field existed
+    else:
+        meta["index_version"] = version
+    (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
-    again = Library(lib.root)
-    assert again.get(meta.id).index_version == 1
-    got = [c.rects for c in again.index(meta.id).chunks]
-    assert len(got) == len(expected)
-    for g, e in zip(got, expected):
-        assert [r[0] for r in g] == [r[0] for r in e]
-        assert sum(g, []) == pytest.approx(sum(e, []), abs=0.21)
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_index_from_an_older_version_is_rebuilt_from_the_pdf(sample_pdf, version):
+    lib = Library(settings.docs_dir, FakeEmbedder())
+    meta = lib.add(sample_pdf, "a.pdf")
+    fresh = [c.to_json() for c in lib.index(meta.id).chunks]
+    _age(lib.root / meta.id, version)
+
+    again = Library(lib.root, FakeEmbedder())
+    assert again.get(meta.id).index_version == version
+    index = again.index(meta.id)
+    assert [c.to_json() for c in index.chunks] == fresh
+    assert index.mode == "hybrid" and len(index.embeddings) == len(fresh)
+    assert index.search("how do plants make food")[0].chunk.page == 1
+    assert again.get(meta.id) == meta  # the same entry (title, file name, date added), on the current version again
+    # the rebuild is saved: a library that opens the folder later reads it as it is
+    assert json.loads((lib.root / meta.id / "chunks.json").read_text(encoding="utf-8")) == fresh
+    assert len(np.load(lib.root / meta.id / "embeddings.npy")) == len(fresh)
+
+
+def test_rebuilding_without_an_embedder_drops_the_old_embeddings(sample_pdf):
+    meta = Library(settings.docs_dir, FakeEmbedder()).add(sample_pdf, "a.pdf")
+    _age(settings.docs_dir / meta.id, 2)
+    lib = Library(settings.docs_dir)
+    index = lib.index(meta.id)
+    assert index.mode == "bm25" and index.search("Adam optimizer")[0].chunk.page == 2
+    assert lib.get(meta.id).embedded is False and lib.get(meta.id).index_version == INDEX_VERSION
+    assert not (settings.docs_dir / meta.id / "embeddings.npy").exists()
+
+
+def test_library_search_rebuilds_old_indexes_on_the_way(sample_pdf):
+    meta = Library(settings.docs_dir).add(sample_pdf, "a.pdf")
+    _age(settings.docs_dir / meta.id, 2)
+    groups = Library(settings.docs_dir).search_all("Calvin cycle")
+    assert [m.id for m, _, _ in groups] == [meta.id] and groups[0][1][0].chunk.page == 1

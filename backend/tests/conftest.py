@@ -45,6 +45,60 @@ def sample_pdf() -> bytes:
     return make_pdf()
 
 
+TWO_COLUMN_TITLE = "Reading order on a page that sets its text in two columns"
+TWO_COLUMN_LEFT = [
+    "Left one. Imitation learning copies an expert from demonstrations, without a reward signal to guide it.",
+    "Left two. Behaviour cloning treats that as supervised learning over pairs of states and actions.",
+    "Left three. Small errors compound, because the learner drifts into states the expert never visited.",
+]
+TWO_COLUMN_RIGHT = [
+    "Right one. Dataset aggregation asks the expert to label the states that the learner itself reaches.",
+    "Right two. Each round adds those labels to the training set and fits the policy again from scratch.",
+    "Right three. The policy then recovers from its own mistakes, at the cost of querying the expert often.",
+]
+
+
+def make_two_column_pdf(rotation: int = 0, sideways: bool = False) -> bytes:
+    """A title across the page, then two columns of three paragraphs each.
+
+    The right column is drawn before the left one and the paragraph gaps line up across the columns, so neither the
+    order in the file nor a top-to-bottom sort is the reading order.
+    `sideways` draws the same layout turned a quarter, running up the unrotated page, as a landscape page does; such
+    a page is shown upright with rotation=90.
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+
+    def draw(x0, y0, x1, y1, text, size):
+        # a box in the page as read, placed in the unrotated page: turned a quarter when the text runs up it
+        box = pymupdf.Rect(y0, 792 - x1, y1, 792 - x0) if sideways else pymupdf.Rect(x0, y0, x1, y1)
+        assert page.insert_textbox(box, text, fontsize=size, rotate=90 if sideways else 0) >= 0
+
+    draw(72, 72, 540, 100, TWO_COLUMN_TITLE, 13)
+    for x, column in ((322, TWO_COLUMN_RIGHT), (72, TWO_COLUMN_LEFT)):
+        for row, text in enumerate(column):
+            draw(x, 130 + 120 * row, x + 218, 230 + 120 * row, text, 10)
+    page.set_rotation(rotation)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+LIGATURE_TEXT = "An eﬃcient and speciﬁc workﬂow"   # with the single glyphs for ffi, fi and fl
+
+
+def make_ligature_pdf() -> bytes:
+    """One line whose "ffi", "fi" and "fl" are stored as ligature characters, as typeset papers store them."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    writer = pymupdf.TextWriter(page.rect)
+    writer.append((72, 100), LIGATURE_TEXT, font=pymupdf.Font("helv"), fontsize=11)
+    writer.write_text(page)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 class FakeEmbedder:
     """Concept vectors: words map to shared dimensions, so "plants making food" lands near photosynthesis without
     sharing a single word with it (what BM25 alone would miss)."""
