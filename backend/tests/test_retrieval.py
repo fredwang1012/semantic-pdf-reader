@@ -1,11 +1,10 @@
 import pytest
 
-from app.chunks import make_chunks
+from app.retrieval import Index
+from app.chunks import Chunk, make_chunks
 from app.pdftext import extract
-from app.chunks import Chunk
-from app.retrieval import RERANK_TOP, Index, match_terms
 
-from .conftest import FakeEmbedder, FakeReranker
+from .conftest import FakeEmbedder, make_ligature_pdf
 
 
 @pytest.fixture
@@ -79,4 +78,7 @@ def test_bm25_query_matching_no_word_returns_nothing():
     assert index.search("zebra") == []
 
 
-from app.retrieval import RERANK_TOP, Index, match_terms
+def test_a_word_typeset_with_a_ligature_is_found_by_its_plain_spelling():
+    index = Index(make_chunks(extract(make_ligature_pdf())[0]))
+    for word in ("efficient", "specific", "workflow"):
+        assert len(index.search(word)) == 1
