@@ -5,8 +5,18 @@ visual one) on a hand-labelled question set.
 
 ## Build the question set
 
-1. Put the PDFs in this folder (`backend/eval/`). PDFs here are gitignored. The set targets the CSC2626 Week 5
-   papers: NPI, NTP, TACO, GTI, Motion Grammar and Baker et al.
+1. Put the PDFs in this folder (`backend/eval/`). PDFs here are gitignored. The set uses the CSC2626 Week 5 papers
+   that are on arXiv, saved under these names (the arXiv PDF, latest version):
+
+   | File | Paper | arXiv |
+   | --- | --- | --- |
+   | `npi.pdf` | Neural Programmer-Interpreters (Reed & de Freitas, 2015) | [1511.06279](https://arxiv.org/abs/1511.06279) |
+   | `ntp.pdf` | Neural Task Programming (Xu et al., 2017) | [1710.01813](https://arxiv.org/abs/1710.01813) |
+   | `taco.pdf` | TACO: Task Decomposition via Temporal Alignment for Control (Shiarlis et al., 2018) | [1803.01840](https://arxiv.org/abs/1803.01840) |
+   | `gti.pdf` | GTI: Generalize Across Long-Horizon Tasks from Human Demonstrations (Mandlekar et al., 2020) | [2003.06085](https://arxiv.org/abs/2003.06085) |
+   | `vpt.pdf` | Video PreTraining (VPT) (Baker et al., 2022) | [2206.11795](https://arxiv.org/abs/2206.11795) |
+
+   The sixth Week 5 paper, the Motion Grammar (Dantam & Stilman), is not on arXiv and is left out.
 2. Write `questions.jsonl` next to them, one JSON object per line, about 30 in total:
 
    ```json
@@ -17,7 +27,8 @@ visual one) on a hand-labelled question set.
    counts). Check the page numbers by hand in a PDF viewer.
 3. Mix two kinds of question: exact-term ones (acronyms, equation names, a method's name) where BM25 should do well,
    and paraphrased ones that share few words with the passage, where embeddings should help.
-   `questions.example.jsonl` shows the format.
+   `questions.example.jsonl` shows the format. A line may also carry `kind` (`exact` or `paraphrase`), `answer` and
+   `evidence` (a quote from each labelled page, for checking the label); the eval ignores them.
 
 ## Run
 
