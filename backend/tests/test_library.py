@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from app.config import settings
-from app.library import INDEX_VERSION, Library, NoTextLayer
+from app.library import INDEX_VERSION, DocMeta, Library, NoTextLayer
 
 from .conftest import FakeEmbedder, FakeReranker, make_pdf
 
@@ -242,3 +242,77 @@ def test_library_search_rebuilds_old_indexes_on_the_way(sample_pdf):
     _age(settings.docs_dir / meta.id, 2)
     groups = Library(settings.docs_dir).search_all("Calvin cycle")
     assert [m.id for m, _, _ in groups] == [meta.id] and groups[0][1][0].chunk.page == 1
+
+
+# --- embeddings for documents added while the library had no embedder ---------------------------------------------------
+
+class CountingEmbedder(FakeEmbedder):
+    """Records how many passages it was asked to embed."""
+
+    def __init__(self):
+        self.passages = 0
+
+    def embed_passages(self, texts):
+        self.passages += len(texts)
+        return super().embed_passages(texts)
+
+
+def test_a_document_added_without_an_embedder_is_embedded_when_one_is_there(sample_pdf):
+    meta = Library(settings.docs_dir).add(sample_pdf, "a.pdf")
+    folder = settings.docs_dir / meta.id
+    assert meta.embedded is False and not (folder / "embeddings.npy").exists()
+    chunks_before = (folder / "chunks.json").read_text(encoding="utf-8")
+
+    emb = CountingEmbedder()
+    lib = Library(settings.docs_dir, emb)
+    index = lib.index(meta.id)
+    assert index.mode == "hybrid"
+    assert index.search("how do plants make food")[0].chunk.page == 1   # shares no word with page 1: only embeddings find it
+    assert emb.passages == meta.chunks
+    # saved, and nothing else about the entry changed
+    assert lib.get(meta.id) == DocMeta(**{**meta.to_json(), "embedded": True})
+    assert len(np.load(folder / "embeddings.npy")) == meta.chunks
+    assert (folder / "chunks.json").read_text(encoding="utf-8") == chunks_before
+
+
+def test_embeddings_are_made_once_and_kept(sample_pdf):
+    meta = Library(settings.docs_dir).add(sample_pdf, "a.pdf")
+    emb = CountingEmbedder()
+    Library(settings.docs_dir, emb).index(meta.id)
+    later = CountingEmbedder()
+    assert Library(settings.docs_dir, later).index(meta.id).mode == "hybrid"
+    assert emb.passages == meta.chunks and later.passages == 0
+
+
+def test_without_an_embedder_a_keyword_only_document_stays_as_it_is(sample_pdf):
+    meta = Library(settings.docs_dir).add(sample_pdf, "a.pdf")
+    lib = Library(settings.docs_dir)
+    assert lib.index(meta.id).mode == "bm25"
+    assert lib.get(meta.id).embedded is False and not (settings.docs_dir / meta.id / "embeddings.npy").exists()
+
+
+def test_an_embedder_that_fails_leaves_keyword_search_and_a_later_load_tries_again(sample_pdf):
+    class Broken(FakeEmbedder):
+        def embed_passages(self, texts):
+            raise RuntimeError("out of memory")
+
+    meta = Library(settings.docs_dir).add(sample_pdf, "a.pdf")
+    lib = Library(settings.docs_dir, Broken())
+    index = lib.index(meta.id)
+    assert index.mode == "bm25" and index.search("Adam optimizer")[0].chunk.page == 2
+    assert lib.get(meta.id).embedded is False and not (settings.docs_dir / meta.id / "embeddings.npy").exists()
+    assert Library(settings.docs_dir, FakeEmbedder()).index(meta.id).mode == "hybrid"
+
+
+def test_an_entry_marked_embedded_whose_embeddings_are_gone_is_embedded_again(sample_pdf):
+    meta = Library(settings.docs_dir, FakeEmbedder()).add(sample_pdf, "a.pdf")
+    (settings.docs_dir / meta.id / "embeddings.npy").unlink()
+    emb = CountingEmbedder()
+    assert Library(settings.docs_dir, emb).index(meta.id).mode == "hybrid"
+    assert emb.passages == meta.chunks
+
+
+def test_library_search_embeds_keyword_only_documents_on_the_way(sample_pdf):
+    meta = Library(settings.docs_dir).add(sample_pdf, "a.pdf")
+    groups = Library(settings.docs_dir, FakeEmbedder()).search_all("how do plants make food")
+    assert [(m.id, mode) for m, _, mode in groups] == [(meta.id, "hybrid")] and groups[0][1][0].chunk.page == 1

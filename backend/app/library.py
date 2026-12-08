@@ -1,9 +1,11 @@
 """The document library on disk: one folder per PDF, named by a hash of its bytes (so re-uploading is a no-op).
 
-data/docs/<id>/doc.pdf, meta.json, chunks.json and, when an embedder is available, embeddings.npy.
+data/docs/<id>/doc.pdf, meta.json, chunks.json and, when an embedder is available, embeddings.npy. A document added
+while there was no embedder gets its embeddings the first time its index is loaded by a library that has one.
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -20,6 +22,7 @@ from .config import settings
 from .pdftext import PageSize, extract, title_of
 from .retrieval import DEFAULT_K, Embedder, Hit, Index, Reranker, match_terms, tokenize
 
+log = logging.getLogger(__name__)
 DOC_ID = re.compile(r"^[0-9a-f]{16}$")
 # What a document's folder holds. A folder written by an older version is rebuilt from its doc.pdf the first time its
 # index is loaded, because the chunks themselves differ:
@@ -160,6 +163,23 @@ class Library:
                            embedded=embeddings is not None, index_version=INDEX_VERSION)
             _write(folder, meta, chunks, embeddings)
 
+    def _embed_stored(self, id_: str) -> None:
+        """Embed a stored document that has no embeddings: it was added while the library had no embedder (or its
+        embeddings file is gone). Its chunks stay as they are. If embedding fails it keeps keyword search, and a later
+        load tries again."""
+        with self._add_lock(id_):
+            folder = self._dir(id_)
+            meta = self.get(id_)
+            if meta.embedded and (folder / "embeddings.npy").is_file():  # another thread got here first
+                return
+            chunks = [Chunk(**c) for c in json.loads((folder / "chunks.json").read_text(encoding="utf-8"))]
+            try:
+                embeddings = np.asarray(self.embedder.embed_passages([c.text for c in chunks]), dtype=np.float32)
+            except Exception as e:  # e.g. out of memory: stay usable with BM25 alone
+                log.warning("embedding %s failed (%s): keyword search only for now", id_, type(e).__name__)
+                return
+            _write(folder, replace(meta, embedded=True), chunks, embeddings)
+
     def delete(self, id_: str) -> None:
         d = self._dir(id_)
         if not d.is_dir():
@@ -174,8 +194,10 @@ class Library:
                 raise KeyError(id_)
             if self.get(id_).index_version < INDEX_VERSION:
                 self._rebuild(id_)
-            chunks = [Chunk(**c) for c in json.loads((d / "chunks.json").read_text(encoding="utf-8"))]
             emb_path = d / "embeddings.npy"
+            if self.embedder is not None and not (self.get(id_).embedded and emb_path.is_file()):
+                self._embed_stored(id_)
+            chunks = [Chunk(**c) for c in json.loads((d / "chunks.json").read_text(encoding="utf-8"))]
             emb = np.load(emb_path) if emb_path.is_file() else None
             self._indexes[id_] = Index(chunks, emb, self.embedder)
         return self._indexes[id_]
