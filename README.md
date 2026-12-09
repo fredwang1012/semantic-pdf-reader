@@ -98,7 +98,7 @@ Searching all five PDFs at once ("All PDFs"), where the right PDF has to be pick
 | bm25 | 0.433 | 0.600 | 0.667 | 0.767 | 0.540 | 5 ms |
 | hybrid | 0.567 | 0.667 | 0.700 | 0.733 | 0.619 | 138 ms |
 | bm25+rerank | 0.600 | 0.700 | 0.767 | 0.800 | 0.665 | 12.3 s |
-| hybrid+rerank | not run | | | | | |
+| hybrid+rerank | 0.600 | 0.667 | 0.700 | 0.767 | 0.645 | 34 s on one thread |
 
 The answer as the first result, by kind of question (out of 15 each):
 
@@ -107,7 +107,7 @@ The answer as the first result, by kind of question (out of 15 each):
 | bm25 | 13 | 3 | 12 | 1 |
 | hybrid | 13 | 5 | 13 | 4 |
 | bm25+rerank | 13 | 6 | 13 | 5 |
-| hybrid+rerank | 13 | 7 | not run | not run |
+| hybrid+rerank | 13 | 7 | 13 | 5 |
 
 Where each approach wins and fails:
 
@@ -123,7 +123,8 @@ Where each approach wins and fails:
   of a named baseline).
 - **The reranker gives the best first result and is too slow on a CPU.** It adds 3 first-result answers to BM25 in
   one PDF and 5 across the library, which answers an open question of this project: it helps more at library scale.
-  It takes 2.8 s a query in one PDF and 12 s across five, because it scores 30 passages in every PDF. It also makes
+  It takes 2.8 s a query in one PDF and 12 s across five, because it scores 30 passages in every PDF. Putting
+  embeddings under it changes little: one more first-result answer in one PDF, none across the library. It also makes
   its own mistakes: it moved two answers that BM25 had first or second down to fifth and sixth, and it lost the one
   question whose answer is a number written as a formula.
 - **No approach finds everything.** In one PDF every retriever misses exactly one question: BM25 and hybrid miss
@@ -131,8 +132,10 @@ Where each approach wins and fails:
 
 What these numbers cannot say: one question is 3.3 points, so a gap of one or two questions between rows is not a
 finding. The papers are five from one course week, in English. The questions and labels have one author and were
-checked against the PDFs by that same author, not independently. `hybrid+rerank` over the library was not run: the
-laptop shut down a few minutes into it, and it has not been repeated.
+checked against the PDFs by that same author, not independently. `hybrid+rerank` over the library was run on one
+thread, with the embeddings computed first and the reranker run on its own afterwards, to keep the load on the
+laptop down. Its ranks are the ones the single command gives; its 34 s a query is not comparable with the other
+rows, which used four threads.
 
 ## Tests
 
@@ -158,7 +161,7 @@ checks, plus the frontend build, on every push to `main` and every pull request.
 ## Roadmap
 
 - ~~Run the eval on the CSC2626 Week 5 papers and publish the numbers.~~ Done for text retrieval; see
-  [Results](#results). `hybrid+rerank` across the library is still to run.
+  [Results](#results).
 - Compare against ColQwen visual retrieval.
 - ~~Add a reranker.~~ Done as an opt-in stage (`RERANK=auto`), and measured in the eval.
 
