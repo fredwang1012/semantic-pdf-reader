@@ -3,7 +3,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import Frontend, app
 
 from .conftest import FakeReranker, make_pdf
 
@@ -173,3 +173,38 @@ def test_mjs_is_served_as_javascript_so_the_pdf_worker_loads(tmp_path):
     r = TestClient(site).get("/assets/worker.mjs")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/javascript")
+
+
+def _site(tmp_path):
+    """A built frontend in miniature: the page, and one of the files a build names by its content hash."""
+    from fastapi import FastAPI
+
+    (tmp_path / "index.html").write_text("<!doctype html>")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "index-abc123.js").write_text("export {};")
+    site = FastAPI()
+    site.mount("/", Frontend(directory=tmp_path, html=True), name="site")
+    return TestClient(site)
+
+
+def test_the_page_is_checked_with_the_server_on_every_load_so_a_rebuild_is_picked_up(tmp_path):
+    # index.html names the build's hashed files. A browser that reuses an old copy asks for files the rebuild
+    # deleted, and the app stays blank.
+    site = _site(tmp_path)
+    for path in ("/", "/index.html"):
+        r = site.get(path)
+        assert r.status_code == 200
+        assert r.headers["cache-control"] == "no-cache"
+
+
+def test_an_unchanged_page_is_not_sent_again(tmp_path):
+    site = _site(tmp_path)
+    first = site.get("/")
+    again = site.get("/", headers={"if-none-match": first.headers["etag"]})
+    assert again.status_code == 304
+
+
+def test_hashed_build_files_keep_the_browsers_usual_caching(tmp_path):
+    r = _site(tmp_path).get("/assets/index-abc123.js")
+    assert r.status_code == 200
+    assert "cache-control" not in r.headers
