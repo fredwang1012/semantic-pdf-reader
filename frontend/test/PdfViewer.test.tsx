@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDocument } from "pdfjs-dist";
+import { getDocument, TextLayer } from "pdfjs-dist";
 import type { Rect } from "../src/api";
 import PdfViewer, { type ViewerTarget } from "../src/viewer/PdfViewer";
 
 // pdf.js needs a real browser (canvas, a worker), so the viewer is tested against a stand-in for it.
-vi.mock("pdfjs-dist", () => ({ getDocument: vi.fn(), GlobalWorkerOptions: {} }));
+vi.mock("pdfjs-dist", () => ({ getDocument: vi.fn(), GlobalWorkerOptions: {}, TextLayer: vi.fn() }));
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({ default: "/pdf.worker.min.mjs" }));
 const getDocumentMock = vi.mocked(getDocument);
+const TextLayerMock = vi.mocked(TextLayer);
+
+/** Stand-in for one pdf.js text layer: records what it was built from, and puts one run of text in its container. */
+interface FakeTextLayer {
+  options: { container: HTMLElement; textContentSource: unknown; viewport: unknown };
+  render: ReturnType<typeof vi.fn>;
+  cancel: ReturnType<typeof vi.fn>;
+}
+let layers: FakeTextLayer[] = [];
+let textFails = false;
 
 const LETTER: [number, number] = [612, 792];
 const SIZES = [LETTER, LETTER, LETTER];
@@ -33,6 +43,7 @@ function fakePage() {
   return {
     getViewport: vi.fn(({ scale }: { scale: number }) => ({ width: LETTER[0] * scale + 0.6, height: LETTER[1] * scale + 0.6 })),
     render: vi.fn(() => render),
+    streamTextContent: vi.fn(() => ({ text: "of this page" })),
     renderTask: render,
   };
 }
@@ -65,6 +76,7 @@ interface Watcher {
 }
 let watchers: Watcher[] = [];
 let width = WIDTH;
+let scrolled = 0; // px the view is scrolled down, as the stubbed layout reports it
 const scrollTo = vi.fn();
 
 class FakeResizeObserver {
@@ -108,8 +120,9 @@ async function bring(pageNumber: number, near: boolean) {
   await act(async () => watchers.filter((w) => w.el === holder).forEach((w) => w.notify(near)));
 }
 
-const scroller = (view: ReturnType<typeof render>) => view.container.firstElementChild as HTMLElement;
+const scroller = (view: ReturnType<typeof render>) => view.container.querySelector<HTMLElement>(".overflow-auto")!;
 const page = (n: number) => document.querySelector<HTMLElement>(`[data-page="${n}"]`)!;
+const frame = (n: number) => page(n).firstElementChild as HTMLElement;
 const canvas = (n: number) => page(n).querySelector("canvas")!;
 const highlights = (n: number) => [...page(n).querySelectorAll<HTMLElement>("div.pointer-events-none")];
 const px = (el: HTMLElement) =>
@@ -125,16 +138,32 @@ beforeEach(() => {
   resizers = [];
   watchers = [];
   width = WIDTH;
+  scrolled = 0;
+  layers = [];
+  textFails = false;
+  TextLayerMock.mockReset();
+  TextLayerMock.mockImplementation(function (options: FakeTextLayer["options"]) {
+    const layer: FakeTextLayer = {
+      options,
+      render: vi.fn(() => {
+        options.container.append(document.createElement("span"));
+        return textFails ? Promise.reject(new Error("no text")) : Promise.resolve();
+      }),
+      cancel: vi.fn(),
+    };
+    layers.push(layer);
+    return layer;
+  } as unknown as () => TextLayer);
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
   vi.stubGlobal("devicePixelRatio", 2);
   vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => width);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(HEIGHT);
   Element.prototype.scrollTo = scrollTo as unknown as Element["scrollTo"];
-  // The scroll area starts 100px down the window; page n starts n * PAGE_GAP px down it.
+  // The scroll area starts 100px down the window; page n starts n * PAGE_GAP px down it, less what is scrolled.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const n = Number((this as HTMLElement).dataset?.page ?? 0);
-    return { top: 100 + n * PAGE_GAP } as DOMRect;
+    return { top: 100 + n * PAGE_GAP - (n ? scrolled : 0) } as DOMRect;
   });
 });
 afterEach(() => {
@@ -322,7 +351,7 @@ describe("drawing the pages", () => {
     await act(async () => layOut(338)); // scale 0.5
     const drawn = doc.pages.get(1)!;
     expect(drawn.renderTask.cancel).toHaveBeenCalledTimes(1);
-    expect(drawn.getViewport).toHaveBeenLastCalledWith({ scale: 1 });
+    expect(drawn.getViewport).toHaveBeenCalledWith({ scale: 0.5 * 2 }); // the bitmap; the text layer asks for 0.5
     expect(drawn.render).toHaveBeenCalledTimes(2);
     expect(canvas(1).width).toBe(612);
   });
@@ -425,5 +454,316 @@ describe("highlighting a passage", () => {
     layOut();
     view.rerender(<PdfViewer url="/api/docs/d1/pdf" pageSizes={SIZES} target={target(2, [9, 72, 100, 300, 112])} />);
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+/** Let the promises a drawing goes through settle. */
+async function settle() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+/** Scroll the view down by this many px, as the stubbed layout reports it. */
+function scrollDown(view: ReturnType<typeof render>, px: number) {
+  scrolled = px;
+  fireEvent.scroll(scroller(view));
+}
+
+const zoomIn = () => fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+const zoomOut = () => fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+const zoomLevel = () => screen.getByRole("button", { name: "Reset zoom" });
+
+describe("when a page cannot be drawn", () => {
+  /** A page whose drawing fails. */
+  function brokenPage() {
+    const broken = fakePage();
+    const failure = Promise.reject(new Error("bad page"));
+    failure.catch(() => {});
+    broken.renderTask.promise = failure;
+    return broken;
+  }
+
+  async function open(doc: ReturnType<typeof fakeDoc>) {
+    const load = loading();
+    const view = show();
+    layOut();
+    await act(async () => load.resolve(doc));
+    return view;
+  }
+
+  it("says so on that page and offers to try again, leaving the other pages alone", async () => {
+    const doc = fakeDoc();
+    doc.pages.set(2, brokenPage());
+    await open(doc);
+    await bring(1, true);
+    await bring(2, true);
+    await settle();
+    expect(within(page(2)).getByRole("alert").textContent).toContain("Could not show this page");
+    expect(within(page(2)).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(within(page(1)).queryByRole("alert")).toBeNull();
+    expect(within(page(3)).queryByRole("alert")).toBeNull();
+  });
+
+  it("says so when the page cannot be read from the PDF at all", async () => {
+    const doc = fakeDoc();
+    doc.getPage.mockImplementationOnce(() => Promise.reject(new Error("no such page")));
+    await open(doc);
+    await bring(2, true);
+    await settle();
+    expect(within(page(2)).getByRole("alert").textContent).toContain("Could not show this page");
+  });
+
+  it("draws the page again when asked to, and takes the message away once that works", async () => {
+    const doc = fakeDoc();
+    const broken = brokenPage();
+    doc.pages.set(1, broken);
+    await open(doc);
+    await bring(1, true);
+    await settle();
+    expect(broken.render).toHaveBeenCalledTimes(1);
+    broken.renderTask.promise = Promise.resolve();
+    fireEvent.click(within(page(1)).getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(broken.render).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not call a drawing that was stopped a failure", async () => {
+    const doc = fakeDoc();
+    const drawing = pending<void>();
+    const slow = fakePage();
+    slow.renderTask.promise = drawing.promise;
+    doc.pages.set(1, slow);
+    await open(doc);
+    await bring(1, true);
+    await bring(1, false);
+    await act(async () => drawing.reject(new Error("Rendering cancelled, page 1")));
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("zooming", () => {
+  it("offers no controls until the pages are laid out, or when the PDF cannot be opened", async () => {
+    const load = loading();
+    show();
+    expect(screen.queryByRole("button", { name: "Zoom in" })).toBeNull();
+    layOut();
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeTruthy();
+    await act(async () => load.reject(new Error("Missing PDF")));
+    expect(screen.queryByRole("button", { name: "Zoom in" })).toBeNull();
+  });
+
+  it("starts at fit-to-width and makes the pages a step larger or smaller", () => {
+    loading();
+    show();
+    layOut();
+    expect(zoomLevel().textContent).toBe("100%");
+    zoomIn();
+    expect(zoomLevel().textContent).toBe("125%");
+    expect(px(frame(1)).slice(2)).toEqual([765, 990]);
+    zoomOut();
+    zoomOut();
+    expect(zoomLevel().textContent).toBe("75%");
+    expect(px(frame(3)).slice(2)).toEqual([459, 594]);
+  });
+
+  it("goes back to fit-to-width when the level is clicked", () => {
+    loading();
+    show();
+    layOut();
+    zoomIn();
+    zoomIn();
+    fireEvent.click(zoomLevel());
+    expect(zoomLevel().textContent).toBe("100%");
+    expect(px(frame(1)).slice(2)).toEqual([612, 792]);
+  });
+
+  it("stops at 50% and at 300%", () => {
+    loading();
+    show();
+    layOut();
+    for (let i = 0; i < 10; i++) zoomOut();
+    expect(zoomLevel().textContent).toBe("50%");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Zoom out" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Zoom in" }).disabled).toBe(false);
+    for (let i = 0; i < 10; i++) zoomIn();
+    expect(zoomLevel().textContent).toBe("300%");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Zoom in" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Zoom out" }).disabled).toBe(false);
+  });
+
+  it("draws a near page again at the new size and keeps the highlight on its words", async () => {
+    const load = loading();
+    show({ key: 1, rects: [[1, 72, 100, 300, 112]] });
+    layOut();
+    const doc = fakeDoc();
+    await act(async () => load.resolve(doc));
+    await bring(1, true);
+    zoomIn();
+    await settle();
+    expect(doc.pages.get(1)!.getViewport).toHaveBeenCalledWith({ scale: 1.25 * 2 });
+    expect(canvas(1).width).toBe(Math.floor(612 * 2.5 + 0.6));
+    expect(px(highlights(1)[0])).toEqual([72 * 1.25 - 2, 100 * 1.25 - 2, 228 * 1.25 + 4, 12 * 1.25 + 4]);
+  });
+
+  it("draws at a lower density when a page would need more pixels than a canvas should hold", async () => {
+    const load = loading();
+    show();
+    layOut(1256); // fit-to-width is 2
+    const doc = fakeDoc();
+    await act(async () => load.resolve(doc));
+    await bring(1, true);
+    for (let i = 0; i < 10; i++) zoomIn(); // 300%: 3672 x 4752 CSS px, 70 million pixels at this screen's density
+    await settle();
+    expect(px(frame(1)).slice(2)).toEqual([3672, 4752]);
+    const pixels = canvas(1).width * canvas(1).height;
+    expect(pixels).toBeLessThan(2 ** 24 * 1.01); // the stand-in page rounds up by a fraction of a pixel
+    expect(pixels).toBeGreaterThan(2 ** 24 * 0.98);
+  });
+
+  it("keeps the place in the document", () => {
+    loading();
+    const view = show();
+    layOut();
+    // 1400px down: page 1 starts 400px above the top of the view, so the top of the view is 400px into page 1
+    scrollDown(view, 1400);
+    scroller(view).scrollTop = 1400;
+    zoomIn();
+    // the same spot is 500px into the larger page
+    expect(scroller(view).scrollTop).toBeCloseTo(1500);
+  });
+});
+
+describe("showing and changing the page", () => {
+  const box = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Page" });
+  const enter = (text: string) => {
+    fireEvent.change(box(), { target: { value: text } });
+    fireEvent.submit(box().form!);
+  };
+
+  it("says which page is in the middle of the view, out of how many", () => {
+    loading();
+    const view = show();
+    layOut();
+    expect(box().value).toBe("1");
+    expect(screen.getByText("of 3")).toBeTruthy();
+    scrollDown(view, 1600); // page 2 starts 400px down the 600px view: the middle is still on page 1
+    expect(box().value).toBe("1");
+    scrollDown(view, 1800); // page 2 starts 200px down the view
+    expect(box().value).toBe("2");
+    scrollDown(view, 2900);
+    expect(box().value).toBe("3");
+    scrollDown(view, 0);
+    expect(box().value).toBe("1");
+  });
+
+  it("jumps to the top of the page that is entered", () => {
+    loading();
+    show();
+    layOut();
+    enter("3");
+    // page 3 starts 3000px down the scroll area; it lands a little below the top edge
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 3 * PAGE_GAP - 8, behavior: "auto" });
+  });
+
+  it("takes how far the view is already scrolled into account", () => {
+    loading();
+    const view = show();
+    layOut();
+    scrollDown(view, 1800);
+    vi.spyOn(scroller(view), "scrollTop", "get").mockReturnValue(1800);
+    enter("1");
+    expect(scrollTo).toHaveBeenCalledWith({ top: PAGE_GAP - 8, behavior: "auto" });
+  });
+
+  it("goes to the nearest page when the number is past either end", () => {
+    loading();
+    show();
+    layOut();
+    enter("99");
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 3 * PAGE_GAP - 8, behavior: "auto" });
+    enter("0");
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: PAGE_GAP - 8, behavior: "auto" });
+  });
+
+  it("ignores something that is not a page number and shows the current page again", () => {
+    loading();
+    show();
+    layOut();
+    enter("abc");
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(box().value).toBe("1");
+  });
+
+  it("shows what is being typed until it is entered or the box is left", () => {
+    loading();
+    show();
+    layOut();
+    fireEvent.change(box(), { target: { value: "2" } });
+    expect(box().value).toBe("2");
+    fireEvent.blur(box());
+    expect(box().value).toBe("1");
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("making the text selectable", () => {
+  const textLayer = (n: number) => page(n).querySelector<HTMLElement>(".textLayer")!;
+
+  async function open() {
+    const load = loading();
+    show();
+    layOut();
+    const doc = fakeDoc();
+    await act(async () => load.resolve(doc));
+    return doc;
+  }
+
+  it("lays the page's own text over a near page, at the size the page is shown", async () => {
+    const doc = await open();
+    expect(layers).toHaveLength(0);
+    await bring(1, true);
+    expect(layers).toHaveLength(1);
+    const first = doc.pages.get(1)!;
+    const { container, textContentSource, viewport } = layers[0].options;
+    expect(container).toBe(textLayer(1));
+    expect(textContentSource).toBe(first.streamTextContent.mock.results[0].value);
+    expect(viewport).toEqual(first.getViewport({ scale: 1 })); // CSS px: the screen's density is for the bitmap only
+    expect(layers[0].render).toHaveBeenCalledTimes(1);
+    expect(frame(1).style.getPropertyValue("--total-scale-factor")).toBe("1");
+  });
+
+  it("takes the text away again when the page is far", async () => {
+    await open();
+    await bring(1, true);
+    expect(textLayer(1).childElementCount).toBe(1);
+    await bring(1, false);
+    expect(layers[0].cancel).toHaveBeenCalledTimes(1);
+    expect(textLayer(1).childElementCount).toBe(0);
+  });
+
+  it("lays the text out again at the new size when the zoom changes", async () => {
+    const doc = await open();
+    await bring(1, true);
+    zoomIn();
+    await settle();
+    expect(layers).toHaveLength(2);
+    expect(layers[0].cancel).toHaveBeenCalledTimes(1);
+    expect(layers[1].options.viewport).toEqual(doc.pages.get(1)!.getViewport({ scale: 1.25 }));
+    expect(textLayer(1).childElementCount).toBe(1);
+    expect(frame(1).style.getPropertyValue("--total-scale-factor")).toBe("1.25");
+  });
+
+  it("still shows the page when its text cannot be laid out", async () => {
+    textFails = true;
+    const doc = await open();
+    await bring(1, true);
+    await settle();
+    expect(doc.pages.get(1)!.render).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

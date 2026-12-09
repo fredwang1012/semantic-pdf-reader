@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Rect } from "../src/api";
-import { firstRect, fitScale, highlightBoxes } from "../src/viewer/geometry";
+import {
+  firstRect,
+  fitScale,
+  highlightBoxes,
+  pageAtLine,
+  renderScale,
+  stepZoom,
+  ZOOM_STEPS,
+} from "../src/viewer/geometry";
 
 describe("highlightBoxes", () => {
   it("keeps only rects on the requested page", () => {
@@ -132,5 +140,74 @@ describe("fitScale", () => {
 
   it("never drops below 0.25", () => {
     expect(fitScale(1000, 100)).toBe(0.25);
+  });
+});
+
+describe("stepZoom", () => {
+  it("moves one step up or down", () => {
+    expect(stepZoom(1, 1)).toBe(1.25);
+    expect(stepZoom(1, -1)).toBe(0.75);
+    expect(stepZoom(2, 1)).toBe(3);
+  });
+
+  it("stays put at either end", () => {
+    expect(stepZoom(ZOOM_STEPS[0], -1)).toBe(ZOOM_STEPS[0]);
+    expect(stepZoom(ZOOM_STEPS.at(-1)!, 1)).toBe(ZOOM_STEPS.at(-1));
+  });
+
+  it("includes fit-to-width, with steps on both sides of it", () => {
+    expect(ZOOM_STEPS).toContain(1);
+    expect(ZOOM_STEPS[0]).toBeLessThan(1);
+    expect(ZOOM_STEPS.at(-1)).toBeGreaterThan(1);
+  });
+});
+
+describe("renderScale", () => {
+  it("draws at the screen's pixel density when the bitmap is small enough", () => {
+    expect(renderScale([612, 792], 1, 2)).toBe(2);
+    expect(renderScale([612, 792], 1.5, 1)).toBe(1.5);
+  });
+
+  it("draws at a lower density so the bitmap stays within the limit", () => {
+    const scale = renderScale([612, 792], 6, 2);
+    expect(scale).toBeLessThan(12);
+    expect(612 * scale * 792 * scale).toBeCloseTo(2 ** 24, -2);
+  });
+
+  it("takes the limit it is given", () => {
+    expect(renderScale([100, 100], 4, 1, 10_000)).toBe(1);
+    expect(renderScale([100, 100], 0.5, 1, 10_000)).toBe(0.5);
+  });
+});
+
+describe("pageAtLine", () => {
+  const tops = [0, 1000, 2000, 3000]; // page n starts at tops[n - 1]
+  const topOf = (n: number) => tops[n - 1];
+
+  it("is the last page that starts at or above the line", () => {
+    expect(pageAtLine(4, topOf, 0)).toBe(1);
+    expect(pageAtLine(4, topOf, 999)).toBe(1);
+    expect(pageAtLine(4, topOf, 1000)).toBe(2);
+    expect(pageAtLine(4, topOf, 2500)).toBe(3);
+    expect(pageAtLine(4, topOf, 99_999)).toBe(4);
+  });
+
+  it("is the first page when the line is above every page", () => {
+    expect(pageAtLine(4, topOf, -50)).toBe(1);
+  });
+
+  it("is page 1 for a single page, and asks about few pages in a long document", () => {
+    expect(pageAtLine(1, () => 500, 0)).toBe(1);
+    let asked = 0;
+    const page = pageAtLine(
+      1000,
+      (n) => {
+        asked++;
+        return (n - 1) * 800;
+      },
+      400_100,
+    );
+    expect(page).toBe(501);
+    expect(asked).toBeLessThanOrEqual(11);
   });
 });

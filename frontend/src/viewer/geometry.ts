@@ -1,4 +1,4 @@
-/** Pure layout maths for the PDF viewer: highlight boxes, scroll target and fit-to-width scale. */
+/** Pure layout maths for the PDF viewer: highlight boxes, scroll target, scales and the page under a line. */
 import type { Rect } from "../api";
 
 export interface Box {
@@ -95,4 +95,44 @@ export function firstRect(rects: Rect[]): Rect | null {
 export function fitScale(pageWidthPt: number, containerWidthPx: number, max = 2): number {
   const fit = (containerWidthPx - PAGE_PADDING) / pageWidthPt;
   return Math.min(max, Math.max(0.25, fit));
+}
+
+/** Zoom levels on offer, as multiples of fit-to-width. */
+export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+/** The next zoom level up (1) or down (-1) from this one; the same level at either end. */
+export function stepZoom(zoom: number, direction: 1 | -1): number {
+  const next =
+    direction > 0 ? ZOOM_STEPS.find((z) => z > zoom) : [...ZOOM_STEPS].reverse().find((z) => z < zoom);
+  return next ?? zoom;
+}
+
+const MAX_CANVAS_PIXELS = 2 ** 24; // about 64 MB of bitmap for one page
+
+/**
+ * Scale to draw a page's bitmap at: the screen's pixel density, or less when that bitmap would pass the limit. The
+ * canvas is stretched to the page frame either way, so a capped page is the right size and a little soft.
+ */
+export function renderScale(
+  size: [number, number],
+  scale: number,
+  dpr: number,
+  maxPixels = MAX_CANVAS_PIXELS,
+): number {
+  return Math.min(scale * dpr, Math.sqrt(maxPixels / (size[0] * size[1])));
+}
+
+/**
+ * The last page (counted from 1) that starts at or above the line, or page 1 when the line is above them all.
+ * `topOf` must rise with the page number; it is asked about only a few pages, so long documents stay cheap.
+ */
+export function pageAtLine(count: number, topOf: (page: number) => number, line: number): number {
+  let low = 1;
+  let high = count;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (topOf(mid) <= line) low = mid;
+    else high = mid - 1;
+  }
+  return low;
 }
