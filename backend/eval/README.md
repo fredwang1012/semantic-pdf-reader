@@ -53,6 +53,10 @@ The output is a Markdown table with recall@k, MRR, median and p95 query latency,
 (chunk count, embedding bytes). A question whose PDF is missing, cannot be opened or has no text layer is reported as
 a warning and counted as not found. So is a page number past the end of its PDF, which is a labelling mistake.
 
+The numbers from the last full run are in the [main README](../../README.md#results), and every question's rank
+is in `results.json` in this folder. The reranker runs load two models at once (about 2.5 GB of memory on top
+of the rest) and take minutes on a CPU; run one retriever per command if memory is tight.
+
 ### One PDF or the whole library
 
 By default each question is asked of its own PDF only, as "This PDF" does in the reader. Add `--scope library` to
