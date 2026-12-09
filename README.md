@@ -75,6 +75,68 @@ data/       uploaded PDFs and indexes (gitignored)
 question set (recall@k and MRR, with latency percentiles). Setup and commands are in
 [backend/eval/README.md](backend/eval/README.md).
 
+### Results
+
+30 hand-labelled questions over five robot-learning papers (78 pages, 564 passages). 15 questions use the paper's own
+terms; 15 are paraphrased so they share few words with the answer. R@k is the share of questions whose answer page is
+in the top k results, and MRR is the mean of 1/rank. Run on 2026-12-09 on a laptop CPU, so the timings only compare
+the rows with each other. Every rank is in [backend/eval/results.json](backend/eval/results.json).
+
+Searching one PDF at a time ("This PDF"):
+
+| Retriever | R@1 | R@3 | R@5 | R@10 | MRR | Median query |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bm25 | 0.533 | 0.800 | 0.867 | 0.967 | 0.684 | 1 ms |
+| hybrid | 0.600 | 0.767 | 0.867 | 0.967 | 0.708 | 30 ms |
+| bm25+rerank | 0.633 | 0.833 | 0.933 | 0.967 | 0.748 | 2.8 s |
+| hybrid+rerank | 0.667 | 0.800 | 0.867 | 0.967 | 0.748 | 2.8 s |
+
+Searching all five PDFs at once ("All PDFs"), where the right PDF has to be picked as well:
+
+| Retriever | R@1 | R@3 | R@5 | R@10 | MRR | Median query |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bm25 | 0.433 | 0.600 | 0.667 | 0.767 | 0.540 | 5 ms |
+| hybrid | 0.567 | 0.667 | 0.700 | 0.733 | 0.619 | 138 ms |
+| bm25+rerank | 0.600 | 0.700 | 0.767 | 0.800 | 0.665 | 12.3 s |
+| hybrid+rerank | 0.600 | 0.667 | 0.700 | 0.767 | 0.645 | 34 s on one thread |
+
+The answer as the first result, by kind of question (out of 15 each):
+
+| Retriever | Exact terms, one PDF | Paraphrased, one PDF | Exact terms, all PDFs | Paraphrased, all PDFs |
+| --- | ---: | ---: | ---: | ---: |
+| bm25 | 13 | 3 | 12 | 1 |
+| hybrid | 13 | 5 | 13 | 4 |
+| bm25+rerank | 13 | 6 | 13 | 5 |
+| hybrid+rerank | 13 | 7 | 13 | 5 |
+
+Where each approach wins and fails:
+
+- **Keyword search is enough when the question uses the paper's words.** On the exact-term questions every retriever
+  puts the answer first for 13 of 15 and in the top 5 for all 15 in one PDF. Embeddings and the reranker add nothing
+  there, and BM25 answers in about a millisecond.
+- **Keyword search fails on paraphrases, most of all across the library.** With few words in common it puts the
+  answer first for 3 of 15 paraphrased questions in one PDF and 1 of 15 across five. Across the library it also has to
+  pick the PDF by word overlap, and 6 of the 30 answers never reach the list.
+- **Embeddings help on paraphrases.** Hybrid search raises first-result answers on paraphrased questions from 3 to 5
+  in one PDF and from 1 to 4 across the library, for 30 to 140 ms a query. It costs 48 s to index these five papers,
+  against 0.04 s for BM25, and it lost one exact-term question in the library that BM25 had second (the definition
+  of a named baseline).
+- **The reranker gives the best first result and is too slow on a CPU.** It adds 3 first-result answers to BM25 in
+  one PDF and 5 across the library, which answers an open question of this project: it helps more at library scale.
+  It takes 2.8 s a query in one PDF and 12 s across five, because it scores 30 passages in every PDF. Putting
+  embeddings under it changes little: one more first-result answer in one PDF, none across the library. It also makes
+  its own mistakes: it moved two answers that BM25 had first or second down to fifth and sixth, and it lost the one
+  question whose answer is a number written as a formula.
+- **No approach finds everything.** In one PDF every retriever misses exactly one question: BM25 and hybrid miss
+  one, and the two reranked retrievers miss a different one.
+
+What these numbers cannot say: one question is 3.3 points, so a gap of one or two questions between rows is not a
+finding. The papers are five from one course week, in English. The questions and labels have one author and were
+checked against the PDFs by that same author, not independently. `hybrid+rerank` over the library was run on one
+thread, with the embeddings computed first and the reranker run on its own afterwards, to keep the load on the
+laptop down. Its ranks are the ones the single command gives; its 34 s a query is not comparable with the other
+rows, which used four threads.
+
 ## Tests
 
 ```bash
@@ -98,9 +160,10 @@ checks, plus the frontend build, on every push to `main` and every pull request.
 
 ## Roadmap
 
-- Run the eval on the CSC2626 Week 5 papers and publish the numbers.
+- ~~Run the eval on the CSC2626 Week 5 papers and publish the numbers.~~ Done for text retrieval; see
+  [Results](#results).
 - Compare against ColQwen visual retrieval.
-- ~~Add a reranker.~~ Done as an opt-in stage (`RERANK=auto`); include it in the eval numbers.
+- ~~Add a reranker.~~ Done as an opt-in stage (`RERANK=auto`), and measured in the eval.
 
 ## License
 
