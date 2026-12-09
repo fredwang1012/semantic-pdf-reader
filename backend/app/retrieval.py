@@ -5,7 +5,7 @@ Falls back to BM25 alone when there are no embeddings or no embedder is loaded, 
 """
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -15,6 +15,8 @@ from rank_bm25 import BM25Plus
 from .chunks import Chunk
 
 DEFAULT_K = 8
+K_PER_DOC = 3   # hits kept per document in a library-wide search
+MAX_DOCS = 10   # documents kept in a library-wide search
 W_EMBED, W_BM25 = 0.6, 0.4
 
 log = logging.getLogger(__name__)
@@ -56,6 +58,22 @@ class Reranker(Protocol):
 class Hit:
     chunk: Chunk
     score: float
+
+
+def document_order(query: str) -> Callable[[list[Hit]], tuple[float, float]]:
+    """Sort key for a library-wide search: give it a document's hits, best first; the larger key is the better document.
+
+    The key is the best hit's query-term coverage (the fraction of the query's match terms, its non-stopwords, in its
+    text), then its score. Scores alone cannot rank documents: they are in [0, 1] in both hybrid and BM25-only mode but
+    are normalised per document, so not calibrated across documents.
+    """
+    terms = match_terms(query)
+
+    def key(hits: list[Hit]) -> tuple[float, float]:
+        best = hits[0]
+        coverage = len(terms & set(tokenize(best.chunk.text))) / len(terms) if terms else 0.0
+        return coverage, best.score
+    return key
 
 
 class Index:

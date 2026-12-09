@@ -14,7 +14,7 @@ from .embedder import get_embedder
 from .library import Library, NoTextLayer
 from .pdftext import PasswordProtected
 from .reranker import get_reranker
-from .retrieval import DEFAULT_K, Hit, match_terms
+from .retrieval import DEFAULT_K, K_PER_DOC, Hit, match_terms
 
 app = FastAPI(title="Semantic PDF Reader")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
@@ -93,7 +93,7 @@ def _terms(q: str) -> list[str]:
 
 
 @app.get("/api/search")
-async def search_all(q: str = Query(min_length=1, max_length=500), k: int = Query(3, ge=1, le=20)):
+async def search_all(q: str = Query(min_length=1, max_length=500), k: int = Query(K_PER_DOC, ge=1, le=20)):
     groups = await asyncio.to_thread(library().search_all, q, k)
     return {"terms": _terms(q),
             "groups": [{"doc": meta.to_json(), "mode": mode, "results": _results(hits)} for meta, hits, mode in groups]}

@@ -6,7 +6,7 @@ from app import evaluate
 from app.chunks import Chunk
 from app.retrieval import Hit
 
-from .conftest import FakeEmbedder, FakeReranker, make_pdf
+from .conftest import FakeEmbedder, FakeReranker, make_chunk, make_pdf
 
 
 def hit(*pages: int) -> Hit:
@@ -123,3 +123,221 @@ def test_hybrid_rerank_needs_the_embedder_too(tmp_path, capsys, monkeypatch):
     assert evaluate.main([str(folder), str(questions), "--retrievers", "hybrid+rerank"]) == 1
     err = capsys.readouterr().err
     assert "hybrid+rerank skipped: no embedder" in err and "no retriever ran" in err
+
+
+# --- input errors: a message and exit code 2, never a traceback ---------------------------------------------------
+
+GOOD = {"question": "How does the Calvin cycle fix carbon dioxide?", "file": "sample.pdf", "pages": [1]}
+
+
+def _run(tmp_path, capsys, lines: list[str] | None = None, args: tuple[str, ...] = ()):
+    """Run the CLI on a folder holding sample.pdf and a question file made of `lines`; (exit code, stdout, stderr)."""
+    folder = tmp_path / "pdfs"
+    folder.mkdir(exist_ok=True)
+    (folder / "sample.pdf").write_bytes(make_pdf())
+    questions = tmp_path / "q.jsonl"
+    if lines is not None:
+        questions.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    code = evaluate.main([str(folder), str(questions), "--retrievers", "bm25", *args])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_a_line_that_is_not_json_is_named(tmp_path, capsys):
+    code, out, err = _run(tmp_path, capsys, [json.dumps(GOOD), '{"question": "half a line', json.dumps(GOOD)])
+    assert code == 2 and out == ""
+    assert "q.jsonl:2: not valid JSON" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("line, problem", [
+    ('["a question", "sample.pdf", [1]]', "expected an object"),
+    ('"just a string"', "expected an object"),
+    ('{"question": "q", "pages": [1]}', 'missing "file"'),
+    ('{"file": "sample.pdf"}', 'missing "question", "pages"'),
+    ('{"question": "", "file": "sample.pdf", "pages": [1]}', '"question" must be a non-empty string'),
+    ('{"question": 7, "file": "sample.pdf", "pages": [1]}', '"question" must be a non-empty string'),
+    ('{"question": "q", "file": ["sample.pdf"], "pages": [1]}', '"file" must be a non-empty string'),
+    ('{"question": "q", "file": "sample.pdf", "pages": 1}', '"pages" must be a list of page numbers'),
+    ('{"question": "q", "file": "sample.pdf", "pages": []}', '"pages" must be a list of page numbers'),
+    ('{"question": "q", "file": "sample.pdf", "pages": [0]}', '"pages" must be a list of page numbers'),
+    ('{"question": "q", "file": "sample.pdf", "pages": ["1"]}', '"pages" must be a list of page numbers'),
+    ('{"question": "q", "file": "sample.pdf", "pages": [1.5]}', '"pages" must be a list of page numbers'),
+    ('{"question": "q", "file": "sample.pdf", "pages": [true]}', '"pages" must be a list of page numbers'),
+])
+def test_a_line_of_the_wrong_shape_is_named(tmp_path, capsys, line, problem):
+    code, out, err = _run(tmp_path, capsys, [json.dumps(GOOD), "", line])
+    assert code == 2 and out == ""
+    assert f"q.jsonl:3: {problem}" in err   # blank lines are skipped but still counted
+
+
+def test_every_bad_line_is_reported_in_one_run(tmp_path, capsys):
+    code, _, err = _run(tmp_path, capsys, ["not json", json.dumps(GOOD), '{"question": "q", "file": "a.pdf"}'])
+    assert code == 2
+    assert "q.jsonl:1: not valid JSON" in err and 'q.jsonl:3: missing "pages"' in err
+
+
+def test_extra_keys_are_ignored(tmp_path, capsys):
+    line = json.dumps({**GOOD, "kind": "exact", "answer": "with ATP", "evidence": {"1": "The Calvin cycle"}})
+    code, out, _ = _run(tmp_path, capsys, [line], ("--k", "1"))
+    assert code == 0 and out.splitlines()[2].split("|")[2].strip() == "1.000"
+
+
+def test_a_question_file_saved_with_a_byte_order_mark_is_read(tmp_path, capsys):
+    (tmp_path / "q.jsonl").write_text(json.dumps(GOOD) + "\n", encoding="utf-8-sig")   # what Notepad writes
+    code, out, _ = _run(tmp_path, capsys, None, ("--k", "1"))
+    assert code == 0 and out.splitlines()[2].split("|")[2].strip() == "1.000"
+
+
+def test_missing_question_file(tmp_path, capsys):
+    code, out, err = _run(tmp_path, capsys)
+    assert code == 2 and out == ""
+    assert "error:" in err and "q.jsonl" in err and "not found" in err
+
+
+def test_question_file_that_is_a_folder(tmp_path, capsys):
+    (tmp_path / "q.jsonl").mkdir()
+    code, _, err = _run(tmp_path, capsys)
+    assert code == 2 and "error:" in err and "q.jsonl" in err
+
+
+def test_question_file_that_is_not_utf8(tmp_path, capsys):
+    (tmp_path / "q.jsonl").write_bytes(json.dumps(GOOD).encode() + b"\n\xff\xfe\n")
+    code, _, err = _run(tmp_path, capsys)
+    assert code == 2 and "not UTF-8" in err
+
+
+@pytest.mark.parametrize("lines", [[], ["", "   "]])
+def test_question_file_with_no_questions(tmp_path, capsys, lines):
+    code, out, err = _run(tmp_path, capsys, lines)
+    assert code == 2 and out == ""
+    assert "no questions" in err
+
+
+def test_missing_pdf_folder(tmp_path, capsys):
+    questions = tmp_path / "q.jsonl"
+    questions.write_text(json.dumps(GOOD) + "\n", encoding="utf-8")
+    assert evaluate.main([str(tmp_path / "nowhere"), str(questions), "--retrievers", "bm25"]) == 2
+    err = capsys.readouterr().err
+    assert "nowhere" in err and "not a folder" in err
+
+
+def test_no_usable_pdf_is_an_error_not_a_table_of_zeros(tmp_path, capsys):
+    code, out, err = _run(tmp_path, capsys, [json.dumps({**GOOD, "file": "gone.pdf"})])
+    assert code == 2 and out == ""
+    assert "gone.pdf not found" in err and "none of the PDFs" in err
+
+
+def test_a_file_that_is_not_a_pdf_counts_as_not_found(tmp_path, capsys):
+    (tmp_path / "pdfs").mkdir()
+    (tmp_path / "pdfs" / "broken.pdf").write_bytes(b"this is not a PDF")
+    code, out, err = _run(tmp_path, capsys, [json.dumps(GOOD), json.dumps({**GOOD, "file": "broken.pdf"})], ("--k", "1"))
+    assert code == 0
+    assert "broken.pdf cannot be read" in err and "Traceback" not in err
+    assert out.splitlines()[2].split("|")[2].strip() == "0.500"
+
+
+def test_a_page_past_the_end_of_the_pdf_is_warned_about(tmp_path, capsys):
+    code, out, err = _run(tmp_path, capsys, [json.dumps(GOOD), json.dumps({**GOOD, "pages": [2, 9]})], ("--k", "3"))
+    assert code == 0 and out
+    assert "q.jsonl:2: page 9 is past the end of sample.pdf (2 pages)" in err
+    assert "q.jsonl:1" not in err
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "ten"])
+def test_k_must_be_a_positive_whole_number(tmp_path, capsys, value):
+    with pytest.raises(SystemExit) as exit_:
+        _run(tmp_path, capsys, [json.dumps(GOOD)], ("--k", "3", value))
+    assert exit_.value.code == 2
+    err = capsys.readouterr().err
+    assert "argument --k" in err and "whole number of 1 or more" in err
+
+
+def test_json_path_in_a_missing_folder_is_refused_before_any_work(tmp_path, capsys):
+    code, out, err = _run(tmp_path, capsys, [json.dumps(GOOD)], ("--json", str(tmp_path / "nowhere" / "out.json")))
+    assert code == 2 and out == ""   # no table: it stopped before running a retriever
+    assert "--json" in err and "nowhere" in err
+
+
+def test_json_path_that_is_a_folder_is_refused(tmp_path, capsys):
+    code, out, err = _run(tmp_path, capsys, [json.dumps(GOOD)], ("--json", str(tmp_path)))
+    assert code == 2 and out == "" and "--json" in err
+
+
+# --- library scope ---------------------------------------------------------------------------------------------
+
+def _index(*texts: str) -> evaluate.Index:
+    return evaluate.Index([make_chunk(n, t, page=n) for n, t in enumerate(texts, start=1)])
+
+
+def test_library_search_keeps_three_hits_per_pdf_and_puts_the_best_pdf_first():
+    indexes = {
+        "a.pdf": _index("Rockets are loud.", "Rockets are fast.", "Rockets are tall.", "Rockets are hot."),
+        "b.pdf": _index("Rockets burn fuel to reach orbit.", "Plants need light."),
+        "c.pdf": _index("Plants need water."),
+    }
+    hits = evaluate.search_library(indexes, "rockets orbit", None)
+    files = [file for file, _ in hits]
+    assert files == ["b.pdf", "a.pdf", "a.pdf", "a.pdf"]   # b covers both query words; c has no match at all
+    assert hits[0][1].chunk.text == "Rockets burn fuel to reach orbit."
+
+
+def test_library_search_shows_ten_pdfs_at_most():
+    indexes = {f"{n:02}.pdf": _index("Rockets reach orbit.") for n in range(12)}
+    hits = evaluate.search_library(indexes, "rockets", None)
+    assert [file for file, _ in hits] == [f"{n:02}.pdf" for n in range(10)]   # ties keep file-name order
+
+
+def test_library_search_reranks_each_pdf_and_orders_ties_by_the_rerankers_score():
+    indexes = {"a.pdf": _index("Rockets burn fuel."), "b.pdf": _index("Rockets reach orbit.")}
+    assert [f for f, _ in evaluate.search_library(indexes, "rockets", None)] == ["a.pdf", "b.pdf"]
+    assert [f for f, _ in evaluate.search_library(indexes, "rockets", FakeReranker("orbit"))] == ["b.pdf", "a.pdf"]
+
+
+def _library_setup(tmp_path):
+    folder = tmp_path / "pdfs"
+    folder.mkdir()
+    (folder / "full.pdf").write_bytes(make_pdf([["Rockets burn fuel to reach orbit."]]))
+    (folder / "partial.pdf").write_bytes(make_pdf([["Rockets are loud."], ["Plants need light and water."]]))
+    rows = [
+        # the other PDF answers "rockets orbit" better, and its hit is on page 1 too: only the right file counts
+        {"question": "rockets orbit", "file": "partial.pdf", "pages": [1]},
+        {"question": "rockets orbit", "file": "full.pdf", "pages": [1]},
+        {"question": "plants light", "file": "partial.pdf", "pages": [2]},
+    ]
+    questions = tmp_path / "q.jsonl"
+    questions.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return folder, questions
+
+
+def _ranks(tmp_path, capsys, *args: str) -> tuple[dict, list]:
+    folder, questions = _library_setup(tmp_path)
+    out = tmp_path / "out.json"
+    assert evaluate.main([str(folder), str(questions), "--k", "1", "3", "--retrievers", "bm25", "--json", str(out),
+                          *args]) == 0
+    capsys.readouterr()
+    (result,) = json.loads(out.read_text(encoding="utf-8"))
+    return result, [r["rank"] for r in result["ranks"]]
+
+
+def test_one_pdf_scope_is_the_default_and_searches_only_the_questions_pdf(tmp_path, capsys):
+    result, ranks = _ranks(tmp_path, capsys)
+    assert result["scope"] == "doc"
+    assert ranks == [1, 1, 1]
+
+
+def test_library_scope_ranks_the_answer_among_every_pdfs_hits(tmp_path, capsys):
+    result, ranks = _ranks(tmp_path, capsys, "--scope", "library")
+    assert result["scope"] == "library"
+    assert ranks == [2, 1, 1]   # question 1: the other PDF's hit is listed first
+    assert result["recall@1"] == pytest.approx(2 / 3) and result["recall@3"] == 1.0
+
+
+def test_library_scope_searches_the_other_pdfs_for_a_question_whose_pdf_is_missing(tmp_path, capsys):
+    folder, questions = _library_setup(tmp_path)
+    (folder / "partial.pdf").unlink()
+    out = tmp_path / "out.json"
+    assert evaluate.main([str(folder), str(questions), "--retrievers", "bm25", "--scope", "library",
+                          "--json", str(out)]) == 0
+    (result,) = json.loads(out.read_text(encoding="utf-8"))
+    assert [r["rank"] for r in result["ranks"]] == [None, 1, None]
