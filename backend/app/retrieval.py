@@ -108,7 +108,7 @@ class Index:
             return bm_norm
         try:
             q = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
-        except Exception as e:  # e.g. the model fails at query time: stay usable with BM25 alone
+        except Exception as e:  # noqa: BLE001 - e.g. the model fails at query time: stay usable with BM25 alone
             log.warning("embedding the query failed (%s): BM25-only search", type(e).__name__)
             self.embeddings = self.embedder = None
             return bm_norm
@@ -146,7 +146,7 @@ class Index:
             return []
         try:
             scores = np.asarray(reranker.score(query, [self.texts[i] for i, _ in top]), dtype=float)
-        except Exception as e:  # stay usable with the first-stage order
+        except Exception as e:  # noqa: BLE001 - stay usable with the first-stage order
             log.warning("reranking failed (%s): first-stage order kept", type(e).__name__)
             return [Hit(self.chunks[i], score) for i, score in top[:k]]
         return [Hit(self.chunks[top[j][0]], float(scores[j])) for j in np.argsort(-scores, kind="stable")[:k]]

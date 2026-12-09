@@ -2,13 +2,12 @@
 No real model."""
 import pytest
 
-from app.config import settings
 from app import reranker
+from app.config import settings
 from app.library import Library
 from app.retrieval import Index
 
 from .conftest import FakeReranker, make_chunk, make_pdf
-
 
 # --- loading ----------------------------------------------------------------------------------------------------------
 

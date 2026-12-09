@@ -15,9 +15,9 @@ import json
 import statistics
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from .chunks import Chunk, make_chunks
 from .config import settings
@@ -202,7 +202,7 @@ def load_questions(path: Path) -> list[Question]:
 
 
 def load_chunks(folder: Path, files: set[str]) -> tuple[dict[str, list[Chunk]], dict[str, int]]:
-    """(chunks, page count) per PDF that exists, opens and has a text layer; the others are warned about and left out."""
+    """(chunks, page count) per PDF that exists, opens and has a text layer; the others are warned about and skipped."""
     chunks_by_file: dict[str, list[Chunk]] = {}
     page_counts: dict[str, int] = {}
     for name in sorted(files):

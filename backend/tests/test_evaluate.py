@@ -63,7 +63,8 @@ def _setup(tmp_path, extra=()):
 def test_main_bm25_end_to_end(tmp_path, capsys):
     folder, questions = _setup(tmp_path)
     out = tmp_path / "out.json"
-    assert evaluate.main([str(folder), str(questions), "--k", "1", "3", "--retrievers", "bm25", "--json", str(out)]) == 0
+    args = [str(folder), str(questions), "--k", "1", "3", "--retrievers", "bm25", "--json", str(out)]
+    assert evaluate.main(args) == 0
     stdout = capsys.readouterr().out
     header = stdout.splitlines()[0]
     for col in ("Retriever", "R@1", "R@3", "MRR", "Median ms", "p95 ms", "Build s", "Chunks", "Embedding bytes"):
@@ -231,7 +232,8 @@ def test_no_usable_pdf_is_an_error_not_a_table_of_zeros(tmp_path, capsys):
 def test_a_file_that_is_not_a_pdf_counts_as_not_found(tmp_path, capsys):
     (tmp_path / "pdfs").mkdir()
     (tmp_path / "pdfs" / "broken.pdf").write_bytes(b"this is not a PDF")
-    code, out, err = _run(tmp_path, capsys, [json.dumps(GOOD), json.dumps({**GOOD, "file": "broken.pdf"})], ("--k", "1"))
+    lines = [json.dumps(GOOD), json.dumps({**GOOD, "file": "broken.pdf"})]
+    code, out, err = _run(tmp_path, capsys, lines, ("--k", "1"))
     assert code == 0
     assert "broken.pdf cannot be read" in err and "Traceback" not in err
     assert out.splitlines()[2].split("|")[2].strip() == "0.500"

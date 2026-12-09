@@ -41,7 +41,7 @@ def get_reranker(force: bool = False) -> CrossEncoderReranker | None:
             except ImportError:
                 log.info("sentence-transformers not installed (uv sync --extra embed): no reranking")
                 _failed = True
-            except Exception as e:  # e.g. the model cannot be downloaded offline
+            except Exception as e:  # noqa: BLE001 - e.g. the model cannot be downloaded offline
                 log.warning("could not load %s (%s): no reranking", settings.rerank_model, e)
                 _failed = True
         return _loaded

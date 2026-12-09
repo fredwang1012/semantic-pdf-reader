@@ -48,7 +48,8 @@ def make_chunks(blocks: list[Block], target: int = CHUNK_TARGET, min_chars: int 
     def close():
         nonlocal current, size
         if current:
-            chunks.append(Chunk(id=f"c{len(chunks)}", page=current[0].page, text=join_lines([ln.text for ln in current]),
+            chunks.append(Chunk(id=f"c{len(chunks)}", page=current[0].page,
+                                text=join_lines([ln.text for ln in current]),
                                 rects=[[ln.page, *ln.bbox] for ln in current]))
         current, size = [], 0
 

@@ -12,7 +12,8 @@ from .conftest import FakeEmbedder, FakeReranker, make_pdf
 
 # Each page is padded past the chunk minimum so it becomes its own chunk.
 def _two_pages(first: str, second: str = "Nothing relevant here.") -> bytes:
-    pad = " The quick brown fox jumps over the lazy dog while the committee reviews the quarterly budget at length again and again." * 2
+    pad = (" The quick brown fox jumps over the lazy dog while the committee reviews the quarterly budget at length "
+           "again and again.") * 2
     return make_pdf([[first + pad], [second + pad]])
 
 
@@ -244,7 +245,7 @@ def test_library_search_rebuilds_old_indexes_on_the_way(sample_pdf):
     assert [m.id for m, _, _ in groups] == [meta.id] and groups[0][1][0].chunk.page == 1
 
 
-# --- embeddings for documents added while the library had no embedder ---------------------------------------------------
+# --- embeddings for documents added while the library had no embedder -----------------------------------------------
 
 class CountingEmbedder(FakeEmbedder):
     """Records how many passages it was asked to embed."""
@@ -267,7 +268,8 @@ def test_a_document_added_without_an_embedder_is_embedded_when_one_is_there(samp
     lib = Library(settings.docs_dir, emb)
     index = lib.index(meta.id)
     assert index.mode == "hybrid"
-    assert index.search("how do plants make food")[0].chunk.page == 1   # shares no word with page 1: only embeddings find it
+    # the query shares no word with page 1: only embeddings find it
+    assert index.search("how do plants make food")[0].chunk.page == 1
     assert emb.passages == meta.chunks
     # saved, and nothing else about the entry changed
     assert lib.get(meta.id) == DocMeta(**{**meta.to_json(), "embedded": True})

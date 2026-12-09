@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from app.retrieval import Index
 from app.chunks import make_chunks
 from app.pdftext import extract
+from app.retrieval import Index
 
 from .conftest import FakeEmbedder, make_chunk, make_ligature_pdf
 

@@ -175,7 +175,7 @@ class Library:
             chunks = [Chunk(**c) for c in json.loads((folder / "chunks.json").read_text(encoding="utf-8"))]
             try:
                 embeddings = np.asarray(self.embedder.embed_passages([c.text for c in chunks]), dtype=np.float32)
-            except Exception as e:  # e.g. out of memory: stay usable with BM25 alone
+            except Exception as e:  # noqa: BLE001 - e.g. out of memory: stay usable with BM25 alone
                 log.warning("embedding %s failed (%s): keyword search only for now", id_, type(e).__name__)
                 return
             _write(folder, replace(meta, embedded=True), chunks, embeddings)

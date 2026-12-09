@@ -2,22 +2,22 @@ import numpy as np
 import pymupdf
 import pytest
 
-from app.config import settings
 from app import reranker
-from app.retrieval import tokenize
 from app.chunks import Chunk
+from app.config import settings
+from app.retrieval import tokenize
 
 # Two pages on unrelated topics, so a search can be checked by the page it lands on.
 PAGE_TEXTS = [
     [
-        "Photosynthesis converts light energy into chemical energy stored in glucose. Chlorophyll in the "
-        "chloroplast absorbs mostly red and blue light and reflects green.",
+        ("Photosynthesis converts light energy into chemical energy stored in glucose. Chlorophyll in the "
+         "chloroplast absorbs mostly red and blue light and reflects green."),
         "The Calvin cycle fixes carbon dioxide into sugar using ATP and NADPH produced by the light reactions.",
         "Stomata on the underside of a leaf open to let carbon dioxide in and water vapour out.",
     ],
     [
-        "Gradient descent minimises a loss by stepping against its gradient. The learning rate controls the "
-        "step size: too large and training diverges, too small and it crawls.",
+        ("Gradient descent minimises a loss by stepping against its gradient. The learning rate controls the "
+         "step size: too large and training diverges, too small and it crawls."),
         "Adam keeps running averages of the gradient and its square to adapt the step size per parameter.",
         "Momentum smooths noisy updates by adding a fraction of the previous update to the current one.",
     ],
@@ -109,10 +109,10 @@ def make_ligature_pdf() -> bytes:
 class FakeEmbedder:
     """Concept vectors: words map to shared dimensions, so "plants making food" lands near photosynthesis without
     sharing a single word with it (what BM25 alone would miss)."""
-    CONCEPTS = [
-        {"photosynthesis", "plants", "plant", "chlorophyll", "light", "glucose", "food", "leaves", "sugar"},
-        {"gradient", "descent", "optimizer", "optimiser", "learning", "rate", "adam", "training", "step"},
-    ]
+    CONCEPTS = (
+        frozenset({"photosynthesis", "plants", "plant", "chlorophyll", "light", "glucose", "food", "leaves", "sugar"}),
+        frozenset({"gradient", "descent", "optimizer", "optimiser", "learning", "rate", "adam", "training", "step"}),
+    )
 
     def _vec(self, text: str) -> np.ndarray:
         words = set(text.lower().replace(".", " ").replace(",", " ").split())

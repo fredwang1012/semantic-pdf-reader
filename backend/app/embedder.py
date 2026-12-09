@@ -41,7 +41,7 @@ def get_embedder() -> E5Embedder | None:
             except ImportError:
                 log.info("sentence-transformers not installed (uv sync --extra embed): BM25-only search")
                 _failed = True
-            except Exception as e:  # e.g. the model cannot be downloaded offline
+            except Exception as e:  # noqa: BLE001 - e.g. the model cannot be downloaded offline
                 log.warning("could not load %s (%s): BM25-only search", MODEL_NAME, e)
                 _failed = True
         return _loaded

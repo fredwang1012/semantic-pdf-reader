@@ -10,7 +10,8 @@ from .conftest import FakeReranker, make_pdf
 
 # Each page is padded past the chunk minimum so it becomes its own chunk.
 def _two_pages(first: str, second: str = "Nothing relevant here.") -> bytes:
-    pad = " The quick brown fox jumps over the lazy dog while the committee reviews the quarterly budget at length again and again." * 2
+    pad = (" The quick brown fox jumps over the lazy dog while the committee reviews the quarterly budget at length "
+           "again and again.") * 2
     return make_pdf([[first + pad], [second + pad]])
 
 
