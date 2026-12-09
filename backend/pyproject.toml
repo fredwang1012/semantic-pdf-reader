@@ -19,10 +19,24 @@ embed = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "ruff>=0.17.6",
+]
 
 [tool.uv]
 package = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Ruff's default rules, plus the line length.
+extend-select = ["E501"]
+ignore = [
+    "SIM905",  # the stopword list in retrieval.py reads better as a block of words than as a list of 100 strings
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

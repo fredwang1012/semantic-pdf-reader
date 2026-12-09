@@ -3,8 +3,15 @@ import pytest
 
 from app.pdftext import extract, join_lines, reading_order, title_of
 
-from .conftest import (LIGATURE_TEXT, TWO_COLUMN_LEFT, TWO_COLUMN_RIGHT, TWO_COLUMN_TITLE, make_ligature_pdf, make_pdf,
-                       make_two_column_pdf)
+from .conftest import (
+    LIGATURE_TEXT,
+    TWO_COLUMN_LEFT,
+    TWO_COLUMN_RIGHT,
+    TWO_COLUMN_TITLE,
+    make_ligature_pdf,
+    make_pdf,
+    make_two_column_pdf,
+)
 
 
 def _one_line_pdf(rotation: int, cropbox: pymupdf.Rect | None = None) -> bytes:
@@ -51,7 +58,10 @@ def test_line_boxes_lie_inside_their_page(sample_pdf):
 
 # The text's start point (72, 100) shows at `start` in the displayed page; a turned line runs down, left or up from it.
 @pytest.mark.parametrize("rotation, size, start", [
-    (0, (612, 792), (72, 100)), (90, (792, 612), (692, 72)), (180, (612, 792), (540, 692)), (270, (792, 612), (100, 540)),
+    (0, (612, 792), (72, 100)),
+    (90, (792, 612), (692, 72)),
+    (180, (612, 792), (540, 692)),
+    (270, (792, 612), (100, 540)),
 ])
 def test_line_box_is_where_a_rotated_page_shows_the_text(rotation, size, start):
     blocks, sizes = extract(_one_line_pdf(rotation))
@@ -77,7 +87,7 @@ def test_line_boxes_are_relative_to_the_cropbox_of_a_rotated_page():
     # cropped to x 50..562 and y 30..742 (top-left origin): the start point is (22, 70) in the 512 x 712 crop
     blocks, sizes = extract(_one_line_pdf(90, cropbox=pymupdf.Rect(50, 30, 562, 742)))
     assert (sizes[0].width, sizes[0].height) == (712, 512)
-    x0, y0, x1, y1 = blocks[0].lines[0].bbox
+    x0, y0, x1, _ = blocks[0].lines[0].bbox
     assert x0 <= 712 - 70 <= x1 and y0 == pytest.approx(22, abs=0.5)
 
 

@@ -224,6 +224,8 @@ def title_of(source: bytes | str, fallback: str) -> str:
     doc = pymupdf.open(stream=source, filetype="pdf") if isinstance(source, bytes) else pymupdf.open(source)
     with doc:
         title = " ".join((doc.metadata or {}).get("title", "").split())
-    if len(title) < 4 or title.lower() in {"untitled", "microsoft word"} or title.lower().endswith((".pdf", ".doc", ".docx", ".dvi")):
+    lowered = title.lower()
+    placeholder = lowered in {"untitled", "microsoft word"} or lowered.endswith((".pdf", ".doc", ".docx", ".dvi"))
+    if len(title) < 4 or placeholder:
         return fallback
     return title

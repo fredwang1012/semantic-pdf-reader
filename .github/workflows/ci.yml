@@ -26,6 +26,7 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       # Without the embed extra: the tests fake embeddings and never download a model.
       - run: uv sync --locked
+      - run: uv run ruff check
       - run: uv run pytest -q
 
   frontend:

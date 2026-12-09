@@ -72,12 +72,12 @@ question set (recall@k and MRR, with latency percentiles). Setup and commands ar
 ## Tests
 
 ```bash
-cd backend  && py -3.12 -m uv run pytest -q
-cd frontend && npm test && npm run typecheck
+cd backend  && py -3.12 -m uv run pytest -q && py -3.12 -m uv run ruff check
+cd frontend && npm test && npm run typecheck && npm run lint
 ```
 
 No test downloads a model or uses the network; embeddings and the reranker are faked. GitHub Actions runs the same
-checks, plus lint, on every push to `main` and every pull request.
+checks, plus the frontend build, on every push to `main` and every pull request.
 
 ## Limitations
 

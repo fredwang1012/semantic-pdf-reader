@@ -1,4 +1,7 @@
-"""Settings read from the environment or the repo-root .env file; a relative DATA_DIR is resolved against the repo root."""
+"""Settings read from the environment or the repo-root .env file.
+
+A relative DATA_DIR is resolved against the repo root.
+"""
 from pathlib import Path
 from typing import Literal
 
