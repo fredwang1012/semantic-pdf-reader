@@ -6,8 +6,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 
 from .config import ROOT, settings
 from .embedder import get_embedder
@@ -115,6 +116,19 @@ async def search(doc_id: str, q: str = Query(min_length=1, max_length=500), k: i
 # Windows maps .mjs to text/plain in the registry, and browsers refuse to run the pdf.js worker module under that type.
 mimetypes.add_type("text/javascript", ".mjs")
 
+
+class Frontend(StaticFiles):
+    """The built frontend. Its page names the build's files by their content hash, so a browser that reuses an old
+    copy of the page asks for files a rebuild has deleted and shows nothing. The page is therefore checked with the
+    server on every load (a 304 when it has not changed); the hashed files keep the browser's usual caching."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 _dist = ROOT / "frontend" / "dist"
 if (_dist / "index.html").is_file():
-    app.mount("/", StaticFiles(directory=Path(_dist), html=True), name="frontend")
+    app.mount("/", Frontend(directory=Path(_dist), html=True), name="frontend")
