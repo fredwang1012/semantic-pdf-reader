@@ -39,5 +39,34 @@ py -3.12 -m uv run python -m app.evaluate eval eval/questions.jsonl --retrievers
 ```
 
 The output is a Markdown table with recall@k, MRR, median and p95 query latency, index build time and index size
-(chunk count, embedding bytes). A question whose PDF is missing or has no text layer is reported as a warning and
-counted as not found.
+(chunk count, embedding bytes). A question whose PDF is missing, cannot be opened or has no text layer is reported as
+a warning and counted as not found. So is a page number past the end of its PDF, which is a labelling mistake.
+
+### One PDF or the whole library
+
+By default each question is asked of its own PDF only, as "This PDF" does in the reader. Add `--scope library` to
+measure "All PDFs" instead:
+
+```
+py -3.12 -m uv run python -m app.evaluate eval eval/questions.jsonl --scope library --retrievers bm25 hybrid
+```
+
+Every PDF the question file names is searched, and the list is put together the way the reader does it: each PDF's top
+3 hits, the 10 best PDFs, a PDF ranked by how many of the query's words its best hit covers and then by that hit's
+score. A question's rank is the position of its answer in that whole list, and only a hit from the right PDF counts.
+The right PDF therefore has to come first for the answer to be in the top 3, and an answer below its PDF's third hit
+is not found at all. Expect lower numbers than in the one-PDF scope: this scope also measures picking the right PDF.
+
+The `--json` file records the scope with each retriever's numbers.
+
+### When the input is wrong
+
+A mistake in the input stops the run with a message and exit code 2 before anything is embedded:
+
+- a line of the question file that is not valid JSON, or lacks `question`, `file` or `pages`, or has a `pages` that is
+  not a list of page numbers counted from 1. Every such line is listed with its line number, so the file can be fixed
+  in one pass;
+- a question file or PDF folder that does not exist, a question file with no questions, or a folder holding none of
+  the PDFs;
+- `--k` values that are not whole numbers of 1 or more;
+- a `--json` path in a folder that does not exist.

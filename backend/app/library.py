@@ -20,7 +20,7 @@ import numpy as np
 from .chunks import Chunk, make_chunks
 from .config import settings
 from .pdftext import PageSize, extract, title_of
-from .retrieval import DEFAULT_K, Embedder, Hit, Index, Reranker, match_terms, tokenize
+from .retrieval import DEFAULT_K, K_PER_DOC, MAX_DOCS, Embedder, Hit, Index, Reranker, document_order
 
 log = logging.getLogger(__name__)
 DOC_ID = re.compile(r"^[0-9a-f]{16}$")
@@ -209,23 +209,18 @@ class Library:
             return index.search(query, k)
         return index.reranked(query, k, self.reranker, settings.rerank_depth)
 
-    def search_all(self, query: str, k_per_doc: int = 3, max_docs: int = 10) -> "list[tuple[DocMeta, list[Hit], str]]":
+    def search_all(self, query: str, k_per_doc: int = K_PER_DOC,
+                   max_docs: int = MAX_DOCS) -> "list[tuple[DocMeta, list[Hit], str]]":
         """Search every document; keep each one's top hits, drop those with none, best document first.
 
-        Each group is (document, hits, mode of its index). Documents are ordered by the best hit's query-term coverage
-        (the fraction of the query's match terms, its non-stopwords, in its text), then by its score. Scores alone cannot
-        rank documents: they are in [0, 1] in both hybrid and BM25-only mode but are normalised per document, so not
-        calibrated across documents.
+        Each group is (document, hits, mode of its index). Documents are ordered by their best hit: its query-term
+        coverage, then its score (see retrieval.document_order).
 
         With a reranker, each document reranks its own candidates. A cross-encoder scores each (query, passage) pair on
         its own, so these scores are the same as reranking the merged list would give, and the tie-break compares like
         with like.
         """
-        terms = match_terms(query)
-
-        def coverage(hit: Hit) -> float:
-            return len(terms & set(tokenize(hit.chunk.text))) / len(terms) if terms else 0.0
-
+        best_first = document_order(query)
         groups = []
         for meta in self.list():
             try:
@@ -235,5 +230,5 @@ class Library:
                 continue
             if hits:
                 groups.append((meta, hits, mode))
-        groups.sort(key=lambda g: (coverage(g[1][0]), g[1][0].score), reverse=True)
+        groups.sort(key=lambda g: best_first(g[1]), reverse=True)
         return groups[:max_docs]
