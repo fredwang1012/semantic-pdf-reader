@@ -16,6 +16,8 @@ Everything runs locally; nothing leaves your machine.
   reranker re-scores the top candidates.
 - **Library-wide search.** Results are grouped by document, with the documents that cover the most query terms first.
   It shows up to 3 passages from each of the 10 best documents; searching one PDF shows up to 10 passages.
+- **A reader, not only a result list.** Zoom in and out, jump to a page by number, and select and copy text from the
+  page. A page that cannot be drawn says so and offers to try again.
 - **Scanned PDFs are rejected** at upload with a clear message, since there is no text layer to search.
 
 ## Quick start
