@@ -15,6 +15,7 @@ Everything runs locally; nothing leaves your machine.
   Paraphrased questions and questions in another language still find the right page. An optional cross-encoder
   reranker re-scores the top candidates.
 - **Library-wide search.** Results are grouped by document, with the documents that cover the most query terms first.
+  It shows up to 3 passages from each of the 10 best documents; searching one PDF shows up to 10 passages.
 - **Scanned PDFs are rejected** at upload with a clear message, since there is no text layer to search.
 
 ## Quick start
@@ -32,6 +33,9 @@ cd ../backend && py -3.12 -m uv run uvicorn app.main:app --port 8000
 Open **http://localhost:8000**. The backend serves the built frontend and the API on the same port. For hot reload,
 also run `cd frontend && npm run dev` and open http://localhost:5173 (Vite proxies `/api` to port 8000; set
 `READER_API` for another backend URL).
+
+Port 8000 serves the last build in `frontend/dist`, not the source. After changing anything under `frontend/src`, run
+`npm run build` again or the change will not show there.
 
 Settings come from the environment or a `.env` file at the repo root; see [.env.example](.env.example). They are
 `EMBED` (`auto` or `off`), `RERANK` (`off` or `auto`; off by default), `RERANK_MODEL`, `RERANK_DEPTH`,
@@ -84,6 +88,8 @@ checks, plus the frontend build, on every push to `main` and every pull request.
 - No OCR. A PDF without a text layer is rejected.
 - Without the `embed` extra, search is keyword-based only.
 - Scores are not calibrated across documents, so library search ranks documents by query-term coverage first.
+- A library search lists 10 documents at most, with 3 passages each. In a larger library, a document outside the best
+  10 is not shown, and a passage below its document's third is found only by searching that PDF on its own.
 - Reranking scores up to `RERANK_DEPTH` (30) passages per document, so a library search with it slows down as the library grows.
 - Highlights are upright boxes around each line, so text set at an angle other than a multiple of 90 degrees gets a
   box around its whole slant.
@@ -93,7 +99,6 @@ checks, plus the frontend build, on every push to `main` and every pull request.
 - Run the eval on the CSC2626 Week 5 papers and publish the numbers.
 - Compare against ColQwen visual retrieval.
 - ~~Add a reranker.~~ Done as an opt-in stage (`RERANK=auto`); include it in the eval numbers.
-- Answers with citations, reusing the arXiv paper RAG project.
 
 ## License
 
