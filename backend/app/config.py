@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     rerank: Literal["off", "auto"] = "off"
     rerank_model: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"  # small and multilingual, like the embedder
     rerank_depth: int = 30
+    # The eval's visual page retriever ("colqwen"): the model, whether to load it in 4-bit (for a graphics card
+    # the full model does not fit on; needs bitsandbytes), and a folder to keep page vectors in between runs.
+    visual_model: str = "vidore/colqwen2-v1.0-hf"
+    visual_4bit: bool = False
+    visual_cache: Path | None = None
     max_upload_mb: int = 100
     # Comma-separated browser origins allowed by CORS (the built frontend is served same-origin and needs none).
     cors_origins: str = "http://localhost:5173"

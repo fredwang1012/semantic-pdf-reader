@@ -1,7 +1,7 @@
 # Retrieval eval
 
-Compares retrievers (BM25, hybrid BM25 + multilingual-e5, each with or without a cross-encoder reranker, later a
-visual one) on a hand-labelled question set.
+Compares retrievers (BM25, hybrid BM25 + multilingual-e5, each with or without a cross-encoder reranker, and a visual
+one that searches pages as pictures) on a hand-labelled question set.
 
 ## Build the question set
 
@@ -85,3 +85,39 @@ A mistake in the input stops the run with a message and exit code 2 before anyth
   the PDFs;
 - `--k` values that are not whole numbers of 1 or more;
 - a `--json` path in a folder that does not exist.
+
+### Passages or pages
+
+A text retriever lists passages, and several of them can be on one page. By default a question's rank is the position
+of the first listed passage that is on an answer page. Add `--unit page` to count pages instead: the best 30 passages
+are read as the list of distinct pages they start on, and the rank is the answer page's position in that list (so
+three passages from page 2 ahead of the answer count once, not three times). A page-level rank is never worse than the
+passage-level one. Use it to compare a text retriever with the visual one, which lists whole pages.
+
+### Pages as pictures: the visual retriever
+
+`colqwen` does no text extraction. It renders each page to a picture and has a vision-language model
+([ColQwen2](https://huggingface.co/vidore/colqwen2-v1.0-hf)) turn it into a few hundred vectors; a question becomes
+one vector per token, and a page scores the sum of each question vector's best match on it. It runs only when named:
+
+```
+py -3.12 -m uv run python -m app.evaluate eval eval/questions.jsonl --retrievers bm25 colqwen --unit page
+```
+
+What it needs:
+
+- The `visual` extra (`py -3.12 -m uv sync --extra visual`) and, in practice, a GPU build of torch: the one this
+  project locks is CPU-only on Windows. The numbers in the main README came from a separate environment with torch
+  for CUDA 12.6, plus `bitsandbytes` and `accelerate` for the 4-bit option.
+- The model: 4.4 GB, downloaded on first use. `VISUAL_MODEL` names it (default `vidore/colqwen2-v1.0-hf`) and can be a
+  local folder.
+- Graphics memory: about 4.5 GB as it is. `VISUAL_4BIT=1` loads it in 4-bit, which took 1.5 GB (1.7 GB while
+  embedding a page) on a 6 GB laptop card, at some cost in accuracy that this set is too small to measure.
+- `VISUAL_CACHE=<folder>` keeps each PDF's page vectors there, keyed by the file's contents, the model and the render
+  resolution. Embedding a page takes about two seconds on that card; a second run reads the cache and only embeds the
+  questions.
+
+Run offline (`HF_HUB_OFFLINE=1`), newer versions of transformers also need `USE_HUB_KERNELS=NO`, or they stop when
+they cannot fetch optional speed-ups.
+
+Without the extra or the model, `colqwen` is skipped with a message, like the other optional retrievers.

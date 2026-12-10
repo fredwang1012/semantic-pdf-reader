@@ -2,7 +2,7 @@ import numpy as np
 import pymupdf
 import pytest
 
-from app import reranker
+from app import reranker, visual
 from app.chunks import Chunk
 from app.config import settings
 from app.retrieval import tokenize
@@ -138,13 +138,40 @@ class FakeReranker:
         return np.array([tokenize(t).count(self.word) for t in texts], dtype=float)
 
 
+class FakePageEncoder:
+    """Stands in for the visual model. It cannot see a page, so it goes by the order pages arrive in: odd pages are
+    about plants and even pages about optimisers, which is what `make_pdf`'s two pages hold. A question becomes one
+    vector per word."""
+    name = "fake-pages"
+
+    def __init__(self):
+        self.pages_embedded = 0
+
+    def embed_pages(self, images: list[bytes]) -> list[np.ndarray]:
+        vectors = []
+        for png in images:
+            assert png.startswith(b"\x89PNG"), "pages are handed over as PNG pictures"
+            page = np.zeros((3, 2), dtype=np.float32)
+            page[:, self.pages_embedded % 2] = 1.0
+            self.pages_embedded += 1
+            vectors.append(page)
+        return vectors
+
+    def embed_query(self, text: str) -> np.ndarray:
+        words = text.lower().replace("?", " ").split()
+        return np.array([[float(w in c) for c in FakeEmbedder.CONCEPTS] for w in words], dtype=np.float32)
+
+
 @pytest.fixture(autouse=True)
 def _isolated_data_dir(monkeypatch, tmp_path):
-    """Every test gets its own library folder and never loads the real embedding or reranker model."""
+    """Every test gets its own library folder and never loads the real embedding, reranker or page model."""
     monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
     monkeypatch.setattr(settings, "embed", "off")
     monkeypatch.setattr(settings, "rerank", "off")
     monkeypatch.setattr(reranker, "_loaded", None)
     monkeypatch.setattr(reranker, "_failed", False)
+    monkeypatch.setattr(settings, "visual_cache", None)
+    monkeypatch.setattr(visual, "_loaded", None)
+    monkeypatch.setattr(visual, "_failed", True)   # a test that wants the page encoder installs a fake one
     from app import main
     monkeypatch.setattr(main, "_library", None)

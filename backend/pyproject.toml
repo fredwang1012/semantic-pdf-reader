@@ -17,6 +17,10 @@ dependencies = [
 embed = [
     "sentence-transformers>=6.1.0",
 ]
+# The eval's visual page retriever (app/visual.py). In practice it needs a GPU build of torch.
+visual = [
+    "sentence-transformers[image]>=6.1.0",
+]
 
 [dependency-groups]
 dev = [

@@ -6,7 +6,7 @@ from app import evaluate
 from app.chunks import Chunk
 from app.retrieval import Hit
 
-from .conftest import FakeEmbedder, FakeReranker, make_chunk, make_pdf
+from .conftest import FakeEmbedder, FakePageEncoder, FakeReranker, make_chunk, make_pdf
 
 
 def hit(*pages: int) -> Hit:
@@ -343,3 +343,163 @@ def test_library_scope_searches_the_other_pdfs_for_a_question_whose_pdf_is_missi
                           "--json", str(out)]) == 0
     (result,) = json.loads(out.read_text(encoding="utf-8"))
     assert [r["rank"] for r in result["ranks"]] == [None, 1, None]
+
+
+# --- counting pages instead of passages -----------------------------------------------------------------------
+
+def test_one_per_page_keeps_the_first_hit_of_each_page_in_order():
+    hits = [hit(3), hit(3), hit(1), hit(3), hit(2), hit(1)]
+    assert [h.chunk.page for h in evaluate.one_per_page(hits)] == [3, 1, 2]
+    assert evaluate.one_per_page(hits)[0] is hits[0]
+    assert evaluate.one_per_page([]) == []
+
+
+def _two_pages_index() -> evaluate.Index:
+    # three passages about rockets on page 1, and the one that also mentions orbit on page 2
+    return evaluate.Index([make_chunk(1, "Rockets orbit rockets orbit.", page=1), make_chunk(2, "Rockets orbit.", 1),
+                           make_chunk(3, "Rockets and an orbit.", page=1), make_chunk(4, "The orbit decays.", page=2)])
+
+
+def test_page_unit_ranks_the_answer_among_distinct_pages():
+    index = _two_pages_index()
+    passages = evaluate._search(index, "rockets orbit", 10, None)
+    assert [h.chunk.page for h in passages] == [1, 1, 1, 2] and evaluate.rank_of(passages, [2]) == 4
+    pages = evaluate._search(index, "rockets orbit", 10, None, unit="page")
+    assert [h.chunk.page for h in pages] == [1, 2] and evaluate.rank_of(pages, [2]) == 2
+
+
+def test_page_unit_reads_past_k_passages_to_fill_k_pages():
+    index = _two_pages_index()
+    assert [h.chunk.page for h in evaluate._search(index, "rockets orbit", 2, None)] == [1, 1]
+    assert [h.chunk.page for h in evaluate._search(index, "rockets orbit", 2, None, unit="page")] == [1, 2]
+    assert [h.chunk.page for h in evaluate._search(index, "rockets orbit", 1, None, unit="page")] == [1]
+
+
+def test_page_unit_reranks_the_passages_before_counting_pages():
+    index = _two_pages_index()
+    pages = evaluate._search(index, "rockets orbit", 2, FakeReranker("decays"), unit="page")
+    assert [h.chunk.page for h in pages] == [2, 1]
+
+
+def test_library_search_in_page_unit_keeps_three_pages_per_pdf():
+    many = evaluate.Index([make_chunk(n, "Rockets reach orbit.", page=1 + n // 2) for n in range(10)])
+    hits = evaluate.search_library({"a.pdf": many}, "rockets", None, unit="page")
+    assert [h.chunk.page for _, h in hits] == [1, 2, 3]
+    assert [h.chunk.page for _, h in evaluate.search_library({"a.pdf": many}, "rockets", None)] == [1, 1, 2]
+
+
+def test_unit_is_passage_by_default_and_recorded(tmp_path, capsys):
+    result, _ = _ranks(tmp_path, capsys)
+    assert result["unit"] == "passage"
+
+
+def test_page_unit_is_recorded(tmp_path, capsys):
+    result, ranks = _ranks(tmp_path, capsys, "--unit", "page")
+    assert result["unit"] == "page" and ranks == [1, 1, 1]
+
+
+def _rockets(word: str) -> str:
+    return " ".join([f"Rockets burn {word} fuel to reach a stable orbit around the planet."] * 5)
+
+
+def _three_passages_then_the_answer(tmp_path):
+    """One PDF: page 1 holds three passages that match "rockets orbit" best, page 2 the passage asked for."""
+    folder = tmp_path / "pdfs"
+    folder.mkdir()
+    pages = [[_rockets("liquid"), _rockets("solid"), _rockets("hybrid")],
+             ["The orbit decays slowly as thin air drags on the rockets."]]
+    (folder / "rockets.pdf").write_bytes(make_pdf(pages))
+    questions = tmp_path / "q.jsonl"
+    questions.write_text(json.dumps({"question": "rockets orbit", "file": "rockets.pdf", "pages": [2]}) + "\n",
+                         encoding="utf-8")
+    return folder, questions
+
+
+def _one(tmp_path, capsys, *args: str) -> dict:
+    folder, questions = _three_passages_then_the_answer(tmp_path)
+    out = tmp_path / "out.json"
+    assert evaluate.main([str(folder), str(questions), "--json", str(out), *args]) == 0
+    capsys.readouterr()
+    (result,) = json.loads(out.read_text(encoding="utf-8"))
+    return result
+
+
+@pytest.mark.parametrize("unit, rank", [("passage", 4), ("page", 2)])
+def test_the_unit_decides_the_rank_in_one_pdf(tmp_path, capsys, unit, rank):
+    result = _one(tmp_path, capsys, "--retrievers", "bm25", "--unit", unit)
+    assert result["ranks"][0]["rank"] == rank and result["chunks"] == 4
+
+
+@pytest.mark.parametrize("unit, rank", [("passage", None), ("page", 2)])   # a PDF lists three hits: all page 1's
+def test_the_unit_decides_the_rank_across_the_library(tmp_path, capsys, unit, rank):
+    result = _one(tmp_path, capsys, "--retrievers", "bm25", "--scope", "library", "--unit", unit)
+    assert result["ranks"][0]["rank"] == rank
+
+
+# --- the visual page retriever ----------------------------------------------------------------------------------
+
+@pytest.fixture
+def page_encoder(monkeypatch) -> FakePageEncoder:
+    encoder = FakePageEncoder()
+    monkeypatch.setattr(evaluate, "get_page_encoder", lambda: encoder)
+    return encoder
+
+
+def test_colqwen_runs_only_when_named(tmp_path, capsys, page_encoder):
+    folder, questions = _setup(tmp_path)
+    assert evaluate.main([str(folder), str(questions), "--k", "1"]) == 0
+    captured = capsys.readouterr()
+    assert "colqwen" not in captured.out and "colqwen" not in captured.err
+    assert page_encoder.pages_embedded == 0
+
+
+def test_colqwen_without_its_model_is_skipped_with_a_message(tmp_path, capsys):
+    folder, questions = _setup(tmp_path)
+    assert evaluate.main([str(folder), str(questions), "--retrievers", "bm25", "colqwen"]) == 0
+    captured = capsys.readouterr()
+    assert "colqwen skipped: no page encoder" in captured.err and "--extra visual" in captured.err
+    assert [r.split("|")[1].strip() for r in captured.out.splitlines()[2:]] == ["bm25"]
+
+
+def test_colqwen_ranks_pages_end_to_end(tmp_path, capsys, page_encoder):
+    folder, questions = _setup(tmp_path)
+    out = tmp_path / "out.json"
+    args = [str(folder), str(questions), "--k", "1", "3", "--retrievers", "colqwen", "--unit", "page",
+            "--json", str(out)]
+    assert evaluate.main(args) == 0
+    row = capsys.readouterr().out.splitlines()[2].split("|")
+    assert row[1].strip() == "colqwen" and row[2].strip() == "1.000"
+    assert row[-3].strip() == "2"            # it indexes pages, not passages: two of them
+    (result,) = json.loads(out.read_text(encoding="utf-8"))
+    assert [r["rank"] for r in result["ranks"]] == [1, 1]
+    assert result["chunks"] == 2 and result["embedding_bytes"] == 2 * 3 * 2 * 4
+    assert page_encoder.pages_embedded == 2
+
+
+def test_colqwen_counts_pages_where_a_text_retriever_counts_passages(tmp_path, capsys, page_encoder):
+    assert _one(tmp_path, capsys, "--retrievers", "colqwen")["chunks"] == 2   # the same PDF is four passages
+
+
+def test_colqwen_keeps_its_page_vectors_in_the_cache_folder(tmp_path, capsys, page_encoder, monkeypatch):
+    monkeypatch.setattr(evaluate.settings, "visual_cache", tmp_path / "cache")
+    folder, questions = _setup(tmp_path)
+    for _ in range(2):
+        assert evaluate.main([str(folder), str(questions), "--retrievers", "colqwen"]) == 0
+    assert page_encoder.pages_embedded == 2 and len(list((tmp_path / "cache").iterdir())) == 1
+
+
+def test_colqwen_orders_a_librarys_pdfs_by_their_best_page(tmp_path, capsys, page_encoder):
+    folder = tmp_path / "pdfs"
+    folder.mkdir()
+    (folder / "a.pdf").write_bytes(make_pdf())    # the fake encoder sees pages 1 and 2: plants, then optimisers
+    (folder / "b.pdf").write_bytes(make_pdf())    # ... and pages 3 and 4, the same again
+    rows = [{"question": "gradient descent", "file": "b.pdf", "pages": [2]},
+            {"question": "gradient descent", "file": "a.pdf", "pages": [1]}]
+    questions = tmp_path / "q.jsonl"
+    questions.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    out = tmp_path / "out.json"
+    assert evaluate.main([str(folder), str(questions), "--retrievers", "colqwen", "--scope", "library",
+                          "--json", str(out)]) == 0
+    (result,) = json.loads(out.read_text(encoding="utf-8"))
+    # the list is a.pdf's page 2, a.pdf's page 1, b.pdf's page 2, b.pdf's page 1: equal best pages keep file order
+    assert [r["rank"] for r in result["ranks"]] == [3, 2]
