@@ -131,8 +131,10 @@ class ColQwenEncoder:
         model_kwargs: dict = {"torch_dtype": torch.bfloat16}
         if four_bit:   # about a third of the graphics memory, for cards the full model does not fit on
             from transformers import BitsAndBytesConfig
+            # the model reads its output layer's weight type to cast what it feeds it, so that layer stays as it is
             model_kwargs["quantization_config"] = BitsAndBytesConfig(
-                load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)
+                load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+                llm_int8_skip_modules=["embedding_proj_layer"])
         self.model = MultiVectorEncoder(model_name, model_kwargs=model_kwargs)
 
     def embed_pages(self, images: list[bytes]) -> list[np.ndarray]:

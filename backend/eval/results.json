@@ -9,10 +9,11 @@
   },
   "models": {
     "embedder": "intfloat/multilingual-e5-small",
-    "reranker": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+    "reranker": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+    "visual": "vidore/colqwen2-v1.0-hf (4-bit)"
   },
   "machine": "laptop CPU, 4 threads unless a run says otherwise; latencies are for comparison between rows only",
-  "note": "rank is the 1-based position of the first hit on a labelled page; null means none was returned",
+  "note": "rank is the 1-based position of the first hit on a labelled page; null means none was returned. unit passage: the hits are passages, as the reader lists them. unit page: the hits are the distinct pages those passages start on (for colqwen, the pages it returns)",
   "runs": [
     {
       "scope": "doc",
@@ -178,7 +179,8 @@
           "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
           "rank": 2
         }
-      ]
+      ],
+      "unit": "passage"
     },
     {
       "scope": "doc",
@@ -344,7 +346,8 @@
           "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
           "rank": 1
         }
-      ]
+      ],
+      "unit": "passage"
     },
     {
       "scope": "doc",
@@ -510,7 +513,8 @@
           "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
           "rank": 1
         }
-      ]
+      ],
+      "unit": "passage"
     },
     {
       "scope": "doc",
@@ -676,7 +680,8 @@
           "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
           "rank": 1
         }
-      ]
+      ],
+      "unit": "passage"
     },
     {
       "scope": "library",
@@ -842,7 +847,8 @@
           "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
           "rank": 2
         }
-      ]
+      ],
+      "unit": "passage"
     },
     {
       "scope": "library",
@@ -1008,7 +1014,8 @@
           "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
           "rank": 1
         }
-      ]
+      ],
+      "unit": "passage"
     },
     {
       "scope": "library",
@@ -1174,7 +1181,8 @@
           "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
           "rank": 1
         }
-      ]
+      ],
+      "unit": "passage"
     },
     {
       "scope": "library",
@@ -1341,7 +1349,1015 @@
           "rank": 1
         }
       ],
-      "how": "run on one thread in two steps (embeddings saved first, then the reranker alone) so the two models were never in memory together; same ranks as the single command, but its build and query times are not comparable with the other rows, which used 4 threads"
+      "how": "run on one thread in two steps (embeddings saved first, then the reranker alone) so the two models were never in memory together; same ranks as the single command, but its build and query times are not comparable with the other rows, which used 4 threads",
+      "unit": "passage"
+    },
+    {
+      "scope": "doc",
+      "unit": "page",
+      "retriever": "bm25",
+      "recall@1": 0.5333333333333333,
+      "recall@3": 0.8333333333333334,
+      "recall@5": 0.8666666666666667,
+      "recall@10": 0.9666666666666667,
+      "mrr": 0.6892857142857143,
+      "latency_median_ms": 0.8628000032331329,
+      "latency_p95_ms": 1.8096999992849305,
+      "build_s": 0.03341549999458948,
+      "chunks": 564,
+      "embedding_bytes": 0,
+      "ranks": [
+        {
+          "kind": "exact",
+          "question": "What do the M key and M prog memory matrices in NPI store, and what does N stand for?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which solver, base learning rate and batch size were used to train the NPI (ADAM)?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How far does the s2s-easy Seq2Seq baseline generalize on the addition task?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "At what cutoff does the network decide a routine is done and hand control back to whoever invoked it?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How did the authors decide how often each routine's examples were shown while the model was learning?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "After being taught to put lists of digits in order using examples of at most twenty items, how many items could it still handle correctly?",
+          "rank": 7
+        },
+        {
+          "kind": "exact",
+          "question": "In NTP, what does the Task Specification Interpreter (TSI) predict when the current program is primitive, i.e. an API?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What are the four scoping labels the TSI subsequence selection predicts at each temporal location of the task specification?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How long and on what hardware was NTPVID (E2E) trained?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the experiment where the robot puts items into boxes, how many different ways are there to assign each kind of item to a box?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When something randomly shoves over the piles mid-task, how much does the completion rate fall for the memory-based version compared with the default one?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What third-party software powered the virtual world the robot was trained and tested in?",
+          "rank": 7
+        },
+        {
+          "kind": "exact",
+          "question": "What is the CTC-BC baseline in TACO, and how does it combine CTC with behavioural cloning?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "In the Nav-World domain, what is the dimensionality of the agent's continuous state space?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which robot manipulator and which physics simulator are used in the Dial Domain?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How does each learned skill indicate that it is done, so that control passes to the next one in the list?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What trick keeps training from settling too early on just one way of matching the list of steps to the recorded timeline?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why did the method given only the order of steps end up beating the one trained on perfectly hand-cut segments on the keypad robot task when there was plenty of data?",
+          "rank": 3
+        },
+        {
+          "kind": "exact",
+          "question": "According to the Definition of Trajectory Intersection in GTI, when do two demonstration trajectories intersect?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What does GTI use in place of a standard Gaussian N(0,1) prior in its goal-proposal cVAE, and what effect does it have?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How is the Occupancy metric defined in the PointCross / PointCrossStay simulation evaluation?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why does the second-phase controller take the full target picture directly instead of squeezing it into a small compressed code like the first phase does?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the flat toy grid-world problem, how many example paths were recorded, and were they produced by people or by a scripted controller?",
+          "rank": 7
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When the food starts out inside the covered pot, how often did the initial undirected agent finish the job, and what reason do the authors give for that lower number?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "What keypress accuracy and mouse-movement R2 does the best IDM reach on the held-out contractor validation set?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How many contractor-labeled images were used to train the model that filters out unclean video segments?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "During RL fine-tuning, what is the auxiliary Kullback-Leibler (KL) divergence loss computed against, and what problem does it address?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What are the odds that an agent pressing keys aimlessly gets a single piece of timber while already standing right at a trunk?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In an hour-long session, how many workbenches do the hired human gamers build on average, compared with the untuned pretrained agent?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "scope": "doc",
+      "unit": "page",
+      "retriever": "hybrid",
+      "recall@1": 0.6,
+      "recall@3": 0.8,
+      "recall@5": 0.8666666666666667,
+      "recall@10": 1.0,
+      "mrr": 0.7192063492063492,
+      "latency_median_ms": 0.998350002191728,
+      "latency_p95_ms": 1.953699997102376,
+      "build_s": 0.04601420000108192,
+      "chunks": 564,
+      "embedding_bytes": 866304,
+      "how": "scored from the e5 vectors saved by the passage-level run (no model loaded), so its build and query times leave the embedding model out and are not comparable with the other rows",
+      "ranks": [
+        {
+          "kind": "exact",
+          "question": "What do the M key and M prog memory matrices in NPI store, and what does N stand for?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which solver, base learning rate and batch size were used to train the NPI (ADAM)?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How far does the s2s-easy Seq2Seq baseline generalize on the addition task?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "At what cutoff does the network decide a routine is done and hand control back to whoever invoked it?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How did the authors decide how often each routine's examples were shown while the model was learning?",
+          "rank": 6
+        },
+        {
+          "kind": "paraphrase",
+          "question": "After being taught to put lists of digits in order using examples of at most twenty items, how many items could it still handle correctly?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "In NTP, what does the Task Specification Interpreter (TSI) predict when the current program is primitive, i.e. an API?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What are the four scoping labels the TSI subsequence selection predicts at each temporal location of the task specification?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How long and on what hardware was NTPVID (E2E) trained?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the experiment where the robot puts items into boxes, how many different ways are there to assign each kind of item to a box?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When something randomly shoves over the piles mid-task, how much does the completion rate fall for the memory-based version compared with the default one?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What third-party software powered the virtual world the robot was trained and tested in?",
+          "rank": 6
+        },
+        {
+          "kind": "exact",
+          "question": "What is the CTC-BC baseline in TACO, and how does it combine CTC with behavioural cloning?",
+          "rank": 4
+        },
+        {
+          "kind": "exact",
+          "question": "In the Nav-World domain, what is the dimensionality of the agent's continuous state space?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which robot manipulator and which physics simulator are used in the Dial Domain?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How does each learned skill indicate that it is done, so that control passes to the next one in the list?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What trick keeps training from settling too early on just one way of matching the list of steps to the recorded timeline?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why did the method given only the order of steps end up beating the one trained on perfectly hand-cut segments on the keypad robot task when there was plenty of data?",
+          "rank": 3
+        },
+        {
+          "kind": "exact",
+          "question": "According to the Definition of Trajectory Intersection in GTI, when do two demonstration trajectories intersect?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What does GTI use in place of a standard Gaussian N(0,1) prior in its goal-proposal cVAE, and what effect does it have?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How is the Occupancy metric defined in the PointCross / PointCrossStay simulation evaluation?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why does the second-phase controller take the full target picture directly instead of squeezing it into a small compressed code like the first phase does?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the flat toy grid-world problem, how many example paths were recorded, and were they produced by people or by a scripted controller?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When the food starts out inside the covered pot, how often did the initial undirected agent finish the job, and what reason do the authors give for that lower number?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What keypress accuracy and mouse-movement R2 does the best IDM reach on the held-out contractor validation set?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How many contractor-labeled images were used to train the model that filters out unclean video segments?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "During RL fine-tuning, what is the auxiliary Kullback-Leibler (KL) divergence loss computed against, and what problem does it address?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What are the odds that an agent pressing keys aimlessly gets a single piece of timber while already standing right at a trunk?",
+          "rank": 7
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In an hour-long session, how many workbenches do the hired human gamers build on average, compared with the untuned pretrained agent?",
+          "rank": 10
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "scope": "doc",
+      "unit": "page",
+      "retriever": "colqwen",
+      "recall@1": 0.5333333333333333,
+      "recall@3": 0.8333333333333334,
+      "recall@5": 0.9666666666666667,
+      "recall@10": 1.0,
+      "mrr": 0.6966666666666667,
+      "latency_median_ms": 84.27320000191685,
+      "latency_p95_ms": 104.75489999953425,
+      "build_s": 0.09239299999899231,
+      "chunks": 78,
+      "embedding_bytes": 30151680,
+      "how": "vidore/colqwen2-v1.0-hf loaded in 4-bit on a laptop RTX 3060 (6 GB); page vectors were computed once and read from the cache, so build_s is the cache read; embedding the 78 pages took about 1 s a page",
+      "ranks": [
+        {
+          "kind": "exact",
+          "question": "What do the M key and M prog memory matrices in NPI store, and what does N stand for?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "Which solver, base learning rate and batch size were used to train the NPI (ADAM)?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How far does the s2s-easy Seq2Seq baseline generalize on the addition task?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "At what cutoff does the network decide a routine is done and hand control back to whoever invoked it?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How did the authors decide how often each routine's examples were shown while the model was learning?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "After being taught to put lists of digits in order using examples of at most twenty items, how many items could it still handle correctly?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "In NTP, what does the Task Specification Interpreter (TSI) predict when the current program is primitive, i.e. an API?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What are the four scoping labels the TSI subsequence selection predicts at each temporal location of the task specification?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "How long and on what hardware was NTPVID (E2E) trained?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the experiment where the robot puts items into boxes, how many different ways are there to assign each kind of item to a box?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When something randomly shoves over the piles mid-task, how much does the completion rate fall for the memory-based version compared with the default one?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What third-party software powered the virtual world the robot was trained and tested in?",
+          "rank": 5
+        },
+        {
+          "kind": "exact",
+          "question": "What is the CTC-BC baseline in TACO, and how does it combine CTC with behavioural cloning?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "In the Nav-World domain, what is the dimensionality of the agent's continuous state space?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which robot manipulator and which physics simulator are used in the Dial Domain?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How does each learned skill indicate that it is done, so that control passes to the next one in the list?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What trick keeps training from settling too early on just one way of matching the list of steps to the recorded timeline?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why did the method given only the order of steps end up beating the one trained on perfectly hand-cut segments on the keypad robot task when there was plenty of data?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "According to the Definition of Trajectory Intersection in GTI, when do two demonstration trajectories intersect?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "What does GTI use in place of a standard Gaussian N(0,1) prior in its goal-proposal cVAE, and what effect does it have?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How is the Occupancy metric defined in the PointCross / PointCrossStay simulation evaluation?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why does the second-phase controller take the full target picture directly instead of squeezing it into a small compressed code like the first phase does?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the flat toy grid-world problem, how many example paths were recorded, and were they produced by people or by a scripted controller?",
+          "rank": 6
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When the food starts out inside the covered pot, how often did the initial undirected agent finish the job, and what reason do the authors give for that lower number?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What keypress accuracy and mouse-movement R2 does the best IDM reach on the held-out contractor validation set?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How many contractor-labeled images were used to train the model that filters out unclean video segments?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "During RL fine-tuning, what is the auxiliary Kullback-Leibler (KL) divergence loss computed against, and what problem does it address?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What are the odds that an agent pressing keys aimlessly gets a single piece of timber while already standing right at a trunk?",
+          "rank": 5
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In an hour-long session, how many workbenches do the hired human gamers build on average, compared with the untuned pretrained agent?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "scope": "library",
+      "unit": "page",
+      "retriever": "bm25",
+      "recall@1": 0.43333333333333335,
+      "recall@3": 0.6,
+      "recall@5": 0.6666666666666666,
+      "recall@10": 0.8,
+      "mrr": 0.5459656084656085,
+      "latency_median_ms": 4.855549996136688,
+      "latency_p95_ms": 7.820099999662489,
+      "build_s": 0.03766120000364026,
+      "chunks": 564,
+      "embedding_bytes": 0,
+      "ranks": [
+        {
+          "kind": "exact",
+          "question": "What do the M key and M prog memory matrices in NPI store, and what does N stand for?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which solver, base learning rate and batch size were used to train the NPI (ADAM)?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How far does the s2s-easy Seq2Seq baseline generalize on the addition task?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "At what cutoff does the network decide a routine is done and hand control back to whoever invoked it?",
+          "rank": 7
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How did the authors decide how often each routine's examples were shown while the model was learning?",
+          "rank": 9
+        },
+        {
+          "kind": "paraphrase",
+          "question": "After being taught to put lists of digits in order using examples of at most twenty items, how many items could it still handle correctly?",
+          "rank": null
+        },
+        {
+          "kind": "exact",
+          "question": "In NTP, what does the Task Specification Interpreter (TSI) predict when the current program is primitive, i.e. an API?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What are the four scoping labels the TSI subsequence selection predicts at each temporal location of the task specification?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How long and on what hardware was NTPVID (E2E) trained?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the experiment where the robot puts items into boxes, how many different ways are there to assign each kind of item to a box?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When something randomly shoves over the piles mid-task, how much does the completion rate fall for the memory-based version compared with the default one?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What third-party software powered the virtual world the robot was trained and tested in?",
+          "rank": null
+        },
+        {
+          "kind": "exact",
+          "question": "What is the CTC-BC baseline in TACO, and how does it combine CTC with behavioural cloning?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "In the Nav-World domain, what is the dimensionality of the agent's continuous state space?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which robot manipulator and which physics simulator are used in the Dial Domain?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How does each learned skill indicate that it is done, so that control passes to the next one in the list?",
+          "rank": 14
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What trick keeps training from settling too early on just one way of matching the list of steps to the recorded timeline?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why did the method given only the order of steps end up beating the one trained on perfectly hand-cut segments on the keypad robot task when there was plenty of data?",
+          "rank": 6
+        },
+        {
+          "kind": "exact",
+          "question": "According to the Definition of Trajectory Intersection in GTI, when do two demonstration trajectories intersect?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What does GTI use in place of a standard Gaussian N(0,1) prior in its goal-proposal cVAE, and what effect does it have?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How is the Occupancy metric defined in the PointCross / PointCrossStay simulation evaluation?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why does the second-phase controller take the full target picture directly instead of squeezing it into a small compressed code like the first phase does?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the flat toy grid-world problem, how many example paths were recorded, and were they produced by people or by a scripted controller?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When the food starts out inside the covered pot, how often did the initial undirected agent finish the job, and what reason do the authors give for that lower number?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "What keypress accuracy and mouse-movement R2 does the best IDM reach on the held-out contractor validation set?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How many contractor-labeled images were used to train the model that filters out unclean video segments?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "During RL fine-tuning, what is the auxiliary Kullback-Leibler (KL) divergence loss computed against, and what problem does it address?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What are the odds that an agent pressing keys aimlessly gets a single piece of timber while already standing right at a trunk?",
+          "rank": 8
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In an hour-long session, how many workbenches do the hired human gamers build on average, compared with the untuned pretrained agent?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "scope": "library",
+      "unit": "page",
+      "retriever": "hybrid",
+      "recall@1": 0.5666666666666667,
+      "recall@3": 0.7,
+      "recall@5": 0.7333333333333333,
+      "recall@10": 0.7666666666666667,
+      "mrr": 0.6361111111111111,
+      "latency_median_ms": 4.929499998979736,
+      "latency_p95_ms": 6.969399997615255,
+      "build_s": 0.0415424000020721,
+      "chunks": 564,
+      "embedding_bytes": 866304,
+      "how": "scored from the e5 vectors saved by the passage-level run (no model loaded), so its build and query times leave the embedding model out and are not comparable with the other rows",
+      "ranks": [
+        {
+          "kind": "exact",
+          "question": "What do the M key and M prog memory matrices in NPI store, and what does N stand for?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which solver, base learning rate and batch size were used to train the NPI (ADAM)?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How far does the s2s-easy Seq2Seq baseline generalize on the addition task?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "At what cutoff does the network decide a routine is done and hand control back to whoever invoked it?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How did the authors decide how often each routine's examples were shown while the model was learning?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "After being taught to put lists of digits in order using examples of at most twenty items, how many items could it still handle correctly?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "In NTP, what does the Task Specification Interpreter (TSI) predict when the current program is primitive, i.e. an API?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What are the four scoping labels the TSI subsequence selection predicts at each temporal location of the task specification?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How long and on what hardware was NTPVID (E2E) trained?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the experiment where the robot puts items into boxes, how many different ways are there to assign each kind of item to a box?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When something randomly shoves over the piles mid-task, how much does the completion rate fall for the memory-based version compared with the default one?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What third-party software powered the virtual world the robot was trained and tested in?",
+          "rank": null
+        },
+        {
+          "kind": "exact",
+          "question": "What is the CTC-BC baseline in TACO, and how does it combine CTC with behavioural cloning?",
+          "rank": null
+        },
+        {
+          "kind": "exact",
+          "question": "In the Nav-World domain, what is the dimensionality of the agent's continuous state space?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which robot manipulator and which physics simulator are used in the Dial Domain?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How does each learned skill indicate that it is done, so that control passes to the next one in the list?",
+          "rank": 14
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What trick keeps training from settling too early on just one way of matching the list of steps to the recorded timeline?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why did the method given only the order of steps end up beating the one trained on perfectly hand-cut segments on the keypad robot task when there was plenty of data?",
+          "rank": 6
+        },
+        {
+          "kind": "exact",
+          "question": "According to the Definition of Trajectory Intersection in GTI, when do two demonstration trajectories intersect?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What does GTI use in place of a standard Gaussian N(0,1) prior in its goal-proposal cVAE, and what effect does it have?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How is the Occupancy metric defined in the PointCross / PointCrossStay simulation evaluation?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why does the second-phase controller take the full target picture directly instead of squeezing it into a small compressed code like the first phase does?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the flat toy grid-world problem, how many example paths were recorded, and were they produced by people or by a scripted controller?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When the food starts out inside the covered pot, how often did the initial undirected agent finish the job, and what reason do the authors give for that lower number?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What keypress accuracy and mouse-movement R2 does the best IDM reach on the held-out contractor validation set?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How many contractor-labeled images were used to train the model that filters out unclean video segments?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "During RL fine-tuning, what is the auxiliary Kullback-Leibler (KL) divergence loss computed against, and what problem does it address?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What are the odds that an agent pressing keys aimlessly gets a single piece of timber while already standing right at a trunk?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In an hour-long session, how many workbenches do the hired human gamers build on average, compared with the untuned pretrained agent?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "scope": "library",
+      "unit": "page",
+      "retriever": "colqwen",
+      "recall@1": 0.4666666666666667,
+      "recall@3": 0.6666666666666666,
+      "recall@5": 0.7333333333333333,
+      "recall@10": 0.8,
+      "mrr": 0.5775925925925927,
+      "latency_median_ms": 408.5196000014548,
+      "latency_p95_ms": 452.10100000258535,
+      "build_s": 0.09512499999982538,
+      "chunks": 78,
+      "embedding_bytes": 30151680,
+      "how": "vidore/colqwen2-v1.0-hf loaded in 4-bit on a laptop RTX 3060 (6 GB); page vectors were computed once and read from the cache, so build_s is the cache read; embedding the 78 pages took about 1 s a page",
+      "ranks": [
+        {
+          "kind": "exact",
+          "question": "What do the M key and M prog memory matrices in NPI store, and what does N stand for?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "Which solver, base learning rate and batch size were used to train the NPI (ADAM)?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How far does the s2s-easy Seq2Seq baseline generalize on the addition task?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "At what cutoff does the network decide a routine is done and hand control back to whoever invoked it?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How did the authors decide how often each routine's examples were shown while the model was learning?",
+          "rank": 2
+        },
+        {
+          "kind": "paraphrase",
+          "question": "After being taught to put lists of digits in order using examples of at most twenty items, how many items could it still handle correctly?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "In NTP, what does the Task Specification Interpreter (TSI) predict when the current program is primitive, i.e. an API?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What are the four scoping labels the TSI subsequence selection predicts at each temporal location of the task specification?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "How long and on what hardware was NTPVID (E2E) trained?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the experiment where the robot puts items into boxes, how many different ways are there to assign each kind of item to a box?",
+          "rank": 4
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When something randomly shoves over the piles mid-task, how much does the completion rate fall for the memory-based version compared with the default one?",
+          "rank": 9
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What third-party software powered the virtual world the robot was trained and tested in?",
+          "rank": null
+        },
+        {
+          "kind": "exact",
+          "question": "What is the CTC-BC baseline in TACO, and how does it combine CTC with behavioural cloning?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "In the Nav-World domain, what is the dimensionality of the agent's continuous state space?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "Which robot manipulator and which physics simulator are used in the Dial Domain?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "How does each learned skill indicate that it is done, so that control passes to the next one in the list?",
+          "rank": 12
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What trick keeps training from settling too early on just one way of matching the list of steps to the recorded timeline?",
+          "rank": 5
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why did the method given only the order of steps end up beating the one trained on perfectly hand-cut segments on the keypad robot task when there was plenty of data?",
+          "rank": 10
+        },
+        {
+          "kind": "exact",
+          "question": "According to the Definition of Trajectory Intersection in GTI, when do two demonstration trajectories intersect?",
+          "rank": 2
+        },
+        {
+          "kind": "exact",
+          "question": "What does GTI use in place of a standard Gaussian N(0,1) prior in its goal-proposal cVAE, and what effect does it have?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How is the Occupancy metric defined in the PointCross / PointCrossStay simulation evaluation?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Why does the second-phase controller take the full target picture directly instead of squeezing it into a small compressed code like the first phase does?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In the flat toy grid-world problem, how many example paths were recorded, and were they produced by people or by a scripted controller?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "When the food starts out inside the covered pot, how often did the initial undirected agent finish the job, and what reason do the authors give for that lower number?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "What keypress accuracy and mouse-movement R2 does the best IDM reach on the held-out contractor validation set?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "How many contractor-labeled images were used to train the model that filters out unclean video segments?",
+          "rank": 1
+        },
+        {
+          "kind": "exact",
+          "question": "During RL fine-tuning, what is the auxiliary Kullback-Leibler (KL) divergence loss computed against, and what problem does it address?",
+          "rank": 1
+        },
+        {
+          "kind": "paraphrase",
+          "question": "What are the odds that an agent pressing keys aimlessly gets a single piece of timber while already standing right at a trunk?",
+          "rank": null
+        },
+        {
+          "kind": "paraphrase",
+          "question": "In an hour-long session, how many workbenches do the hired human gamers build on average, compared with the untuned pretrained agent?",
+          "rank": 3
+        },
+        {
+          "kind": "paraphrase",
+          "question": "Roughly how much money worth of paid human gameplay recordings turned out to be enough to make use of the vast pool of unannotated web footage?",
+          "rank": 3
+        }
+      ]
     }
-  ]
+  ],
+  "date_page_runs": "2026-12-09"
 }
